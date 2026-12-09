@@ -1,0 +1,706 @@
+#!/usr/bin/env python3
+# Game profiles: dm/games/<base game title ID>/game.tsv (key <TAB> values..., lines starting with # are comments) + the shader tables (and patches.py, the rewriter's patches of the game's builds) in the same folder. The shader tools, the host build, iOS packaging and the NSP script take each game's constants from here.
+# Usage: game.py list (list all profiles); game.py <id> <key> [<default>] (print that key's value, for shell; without a default a missing key is an error); game.py header <id> <out.h> (generate the host's game_profile.h);
+#   game.py seed <id> <out.h> (the Android host's vk_prewarm_seed.h: captured Vulkan pipelines and imported compute keys for the first start);
+#   game.py dir <id> (print the profile folder); game.py link <id> <link> (point a symlink at the profile folder: make cannot take paths with spaces)
+#   From Python: import game; g = game.load() (takes DM_GAME; there is no default game: unset is an error that lists the profiles); game.by_title(title ID); g.get / g.words / g.int / g.builds() / g.table(file name)
+# DM_GAMES_DIR (folders separated by os.pathsep: ':', ';' on Windows) adds profile folders outside the repository, searched after dm/games: the NSP script writes a provisional profile for a game without one into
+#   <NSP folder>/<id>_build/profile/<id>/ and points DM_GAMES_DIR at <id>_build/profile, so the shader tools, the host build and build_ipa.sh all find it.
+#   DM_GAMES_FIRST=1 searches DM_GAMES_DIR before dm/games (the NSP script's --provisional: a provisional profile for a game that has one in dm/games, to test the guesses)
+import os, re, sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+class Game:
+    def __init__(self, d):
+        self.dir = Path(d).resolve(); self.id = self.dir.name; self.rows = []
+        for line in (self.dir / 'game.tsv').read_text(encoding='utf-8').splitlines():
+            if not line.strip() or line.lstrip().startswith('#'): continue
+            c = line.split('\t'); self.rows.append((c[0].strip(), [v.strip() for v in c[1:]]))
+
+    def values(self, key):   # every row of this key (keys such as build repeat)
+        return [v for k, v in self.rows if k == key]
+
+    def get(self, key, default=None):
+        r = self.values(key)
+        if r: return '\t'.join(r[0])
+        if default is None: raise KeyError(f'{self.dir / "game.tsv"} has no key {key}')
+        return default
+
+    def words(self, key, default=None): return self.get(key, default).split()
+    def int(self, key): return int(self.get(key), 0)
+    def table(self, name): return self.dir / name
+
+    @property
+    def title_id(self): return int(self.get('title_id'), 16)
+
+    def builds(self):
+        """{version: {'display': display version, module name: build ID, ...}}"""
+        out = {}
+        for ver, disp, *mods in self.values('build'):
+            out[ver] = dict([('display', disp)] + [tuple(m.split('=', 1)) for m in mods])
+        return out
+
+    def pairs(self, key):   # "a=b c=d" → [(a, b), (c, d)]
+        return [tuple(w.split('=', 1)) for w in self.words(key)]
+
+    def cheats(self):
+        """The profile's cheat files (cheats rows, a path relative to the profile folder each): [Path]. Each is an Atmosphère-format file named as dmnt and the host's
+        engine (dm/host/hle_cheats.c) pick it, the first 16 hex digits of a main build ID in upper case + .txt, and that build must be one of the profile's build rows:
+        the name is the file's build gate (a file of another build never loads). Raises ValueError naming the row otherwise"""
+        mains = {b['main'][:16].upper() for b in self.builds().values() if len(b.get('main', '')) >= 16}
+        out = []
+        for row in self.values('cheats'):
+            rel = row[0] if row else ''
+            p = (self.dir / rel).resolve()
+            if not rel or self.dir not in p.parents: raise ValueError(f'{self.id}: cheats {rel!r}: a file in the profile folder')
+            if not re.fullmatch(r'[0-9A-F]{16}\.txt', p.name): raise ValueError(f'{self.id}: cheats {rel}: the name must be the main build ID\'s first 16 hex digits, upper case, + .txt')
+            if p.stem not in mains: raise ValueError(f'{self.id}: cheats {rel}: build {p.stem} is none of the profile\'s main builds ({", ".join(sorted(mains)) or "none"})')
+            if not p.is_file(): raise ValueError(f'{self.id}: cheats {rel}: no such file')
+            out.append(p)
+        return out
+
+
+def extra_dirs():   # profile folders outside the repository (DM_GAMES_DIR), searched after dm/games
+    return [Path(p) for p in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if p]   # (os.pathsep: ';' on Windows, where ':' is in every drive path)
+
+
+def search_dirs():   # dm/games, then DM_GAMES_DIR; DM_GAMES_FIRST=1 the other way round
+    return extra_dirs() + [HERE] if os.environ.get('DM_GAMES_FIRST') else [HERE] + extra_dirs()
+
+
+def find_dir(name):   # the profile folder of a title ID (the first of search_dirs that has it); a path is taken as is
+    if os.sep in str(name): return Path(name)
+    return next((d / name for d in search_dirs() if (d / name / 'game.tsv').exists()), HERE / name)
+
+
+def load(name=None):
+    name = name or os.environ.get('DM_GAME')
+    if not name:   # there is no default game
+        have = ', '.join(f'{g.id} ({g.get("name", "")})' for g in all_games())
+        raise SystemExit(f'[RED] DM_GAME is not set: pick a game profile by base game title ID: {have}')
+    d = find_dir(name)
+    if not (d / 'game.tsv').exists():   # profile folders are named after the base game's title ID (the old names smbw / fe_engage are gone)
+        have = ', '.join(f'{g.id} ({g.get("name", "")})' for g in all_games())
+        raise SystemExit(f'[RED] no game profile {d / "game.tsv"} (DM_GAME / GAME take the base game title ID: {have})')
+    return Game(d)
+
+
+def all_games():
+    out, seen = [], set()
+    for root in search_dirs():
+        if not root.is_dir(): continue
+        for d in sorted(root.iterdir()):
+            if (d / 'game.tsv').exists() and d.name not in seen: seen.add(d.name); out.append(Game(d))
+    return out
+
+
+def by_title(tid):
+    return next((g for g in all_games() if g.title_id == tid), None)
+
+
+def by_build(main_id):   # the profile whose build rows register this main build ID (a release of the same build under another title ID: the NSP script's same_build)
+    return next((g for g in all_games() if any(b.get('main') == main_id for b in g.builds().values())), None)
+
+
+def scene_args(g):
+    """The profile's scene_arg rows (the Android launcher's 3D scene choices that the game's engine takes as arguments, DM_GAME_ARGS_ADD; build.gradle sceneOf):
+    <name> <scale or -> <arguments, {s} for the scale> <label> → [(name, scale or None, the arguments with {s} replaced, label)]. ValueError on a malformed row"""
+    out, seen = [], {r[0] for r in g.values('scene_scale') if r} | {r[0] for r in g.values('res_preset') if r}
+    for r in g.values('scene_arg'):
+        usage = f'scene_arg takes <name> <scale or -> <arguments, each starting with -, {{s}} for the scale; no | ; " \\> <label>: {r}'
+        if len(r) < 4 or not re.fullmatch(r'[A-Za-z0-9_-]+', r[0]) or not r[3].strip(): raise ValueError(usage)
+        name, sc, args, label = r[0], r[1], r[2].split(), ' '.join(r[3:]).strip()
+        if name in seen: raise ValueError(f'scene_arg {name}: the name is taken (another scene_arg, a scene_scale or a res_preset)')
+        seen.add(name)
+        if not args or any(not a.startswith('-') or len(a) < 2 for a in args) or any(c in r[2] + label for c in '|;"\\'): raise ValueError(usage)
+        if sc == '-':
+            if '{s}' in r[2]: raise ValueError(f'scene_arg {name}: {{s}} needs a scale: {r}')
+            scale = None
+        else:
+            try: scale = float(sc)
+            except ValueError: raise ValueError(usage)
+            if not 0 < scale <= 4 or '{s}' not in r[2]: raise ValueError(f'scene_arg {name}: a scale (above 0, at most 4) goes into the arguments as {{s}}: {r}')
+        out.append((name, scale, ' '.join(a.replace('{s}', sc) for a in args), label))
+    return out
+
+
+# nn::settings::LanguageCode of the console's 18 languages (hle_oe.c dm_lang_code; the launcher's GameLanguage.CODES)
+LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
+
+# The motion-vector frame generator's per-game rows (Android, dm/gfx/vk_android/vka_fgprof.c; dm/games/README.md, the fg_* keys): one value a row.
+# fg_feature rows name the rules the game turns on (bits of DM_GAME_FG_FEATURES); fg_tune <name> <value> rows set a tuning value (DM_GAME_FG_TUNE_<NAME>), each with its range
+FG_FEATURES = ('uiflow', 'uigate', 'static', 'staticz', 'bothfar', 'dither', 'cut', 'uipick', 'uicons', 'uismall', 'uicap', 'uisplit')
+FG_TUNE = {'ratio': (0.0, 1.0, False), 'tol': (0.0, 255.0, False), 'edge': (1.0, 4.0, False), 'fill': (0, 6, True), 'soft': (0, 1, True), 'uisr': (1, 12, True),
+           'uissupr': (1, 2, True), 'uisinteg': (0, 2, True), 'uispass': (1, 3, True),
+           'uisguard': (0, 2, True), 'cut_res': (0.0, 255.0, False), 'cut_corr': (0.0, 1.0, False), 'cut_mv': (0.0, 4.0, False)}   # (low, high, integer); cut_mv: a fraction of the render width
+
+
+def fg_rows(g):
+    """the fg_* rows as game_profile.h lines (validated): none of them, no lines (the core defaults, vka_fgprof.c)"""
+    rows = [(k, v) for k, v in g.rows if k.startswith('fg_')]
+    known = ('fg_mv', 'fg_ui_pre', 'fg_ui_layer', 'fg_feature', 'fg_tune')
+    for k, v in rows:
+        if k not in known: sys.exit(f'{g.id}: unknown frame generation key {k} (one of {", ".join(known)})')
+    if not rows: return []
+    for k in ('fg_mv', 'fg_ui_pre', 'fg_ui_layer'):
+        if len(g.values(k)) > 1: sys.exit(f'{g.id}: {k}: one row at most')
+    mv = g.get('fg_mv', 'off')
+    if mv not in ('on', 'off'): sys.exit(f'{g.id}: fg_mv must be on or off: {mv}')
+    if mv == 'on' and g.get('dlss_standin', '0') != '1': sys.exit(f'{g.id}: fg_mv on needs dlss_standin 1 (the engine reads the DLSS op\'s depth and motion vectors)')
+    keys = {}
+    for k in ('fg_ui_pre', 'fg_ui_layer'):
+        r = g.values(k)
+        if r and (len(r[0]) != 1 or not re.fullmatch(r'[0-9a-f]{16}', r[0][0])): sys.exit(f'{g.id}: {k} takes one fragment shader key of 16 lowercase hex digits: {r[0]}')
+        keys[k] = r[0][0] if r else ''
+    if bool(keys['fg_ui_pre']) != bool(keys['fg_ui_layer']): sys.exit(f'{g.id}: fg_ui_pre and fg_ui_layer go together (the picture without UI and the UI layer put over it)')
+    feat = 0
+    for r in g.values('fg_feature'):
+        if len(r) != 1 or r[0] not in FG_FEATURES: sys.exit(f'{g.id}: fg_feature takes one of {", ".join(FG_FEATURES)}: {r}')
+        b = 1 << FG_FEATURES.index(r[0])
+        if feat & b: sys.exit(f'{g.id}: fg_feature {r[0]} twice')
+        feat |= b
+    if feat & 3 and not keys['fg_ui_pre']: sys.exit(f'{g.id}: fg_feature uiflow / uigate need the UI layer (fg_ui_pre and fg_ui_layer)')
+    if feat & 2 and not feat & 1: sys.exit(f'{g.id}: fg_feature uigate is a rule of uiflow: add fg_feature uiflow')
+    if feat & 8 and not feat & 4: sys.exit(f'{g.id}: fg_feature staticz is a rule of static: add fg_feature static')
+    for i in (7, 8, 9, 10, 11):
+        if feat & (1 << i) and not feat & 2: sys.exit(f'{g.id}: fg_feature {FG_FEATURES[i]} is a rule of uigate: add fg_feature uigate')
+    L = [f'#define DM_GAME_FG_MV {int(mv == "on")}', f'#define DM_GAME_FG_UI_PRE 0x{keys["fg_ui_pre"] or "0"}ull', f'#define DM_GAME_FG_UI_LAYER 0x{keys["fg_ui_layer"] or "0"}ull',
+         f'#define DM_GAME_FG_FEATURES {feat:#x}']
+    seen = set()
+    for r in g.values('fg_tune'):
+        if len(r) != 2 or r[0] not in FG_TUNE: sys.exit(f'{g.id}: fg_tune takes <name> <value>, the name one of {", ".join(FG_TUNE)}: {r}')
+        if r[0] in seen: sys.exit(f'{g.id}: fg_tune {r[0]} twice')
+        seen.add(r[0]); lo, hi, whole = FG_TUNE[r[0]]
+        ok = re.fullmatch(r'[0-9]+' if whole else r'[0-9]+(\.[0-9]+)?', r[1]) is not None and lo <= float(r[1]) <= hi   # ASCII digits (\d takes any Unicode digit)
+        v = (int(r[1]) if whole else float(r[1])) if ok else None
+        if r[0] == 'uisinteg' and ok: ok = v in (0, 2)
+        if not ok: sys.exit(f'{g.id}: fg_tune {r[0]} takes {"a whole number" if whole else "a number"} from {lo:g} to {hi:g}{" (0 or 2)" if r[0] == "uisinteg" else ""}: {r[1]!a}')
+        L.append(f'#define DM_GAME_FG_TUNE_{r[0].upper()} {v!r}')   # the parsed value as a canonical C literal, never the row's text (08 is no C literal, 010 is octal 8); a double's repr reads back as the same double
+    return L
+
+
+def header(g):
+    """game_profile.h of a profile: one profile's constants, or with the key programs (a multi-program application packed as one game: Super Mario 3D All-Stars) a table of its programs' profiles"""
+    return header_multi([(0, g)] + [(int(n), load(i)) for n, i in g.pairs('programs')]) if g.get('programs', '') else header_one(g)
+
+
+def header_multi(progs):
+    """One host over the programs of a multi-program application: DM_GAME_* macros that read the entry of the running program (dm_game_cur, main.c: DM_PROGRAM, program 0
+    without it) where the programs differ, and stay the constants they are where every program has the same value (static initializers, string concatenation and the
+    preprocessor keep working for them). progs: [(program index, profile)], program 0 first. A host switches programs by starting again (hle_oe.c), so the entry never changes
+    in a run. A brace-list macro other than the module and version lists must be the same in every program (each is a table of one build's offsets, which no program of such a
+    game needs yet)"""
+    rows, keys = [], []
+    for n, g in progs:
+        d = {m[1]: m[2] for m in (re.match(r'#define (DM_GAME_\w+) (.*)$', ln) for ln in header_one(g).splitlines()) if m}
+        rows.append((n, g, d)); keys += [k for k in d if k not in keys]
+    ARR = ('DM_GAME_MODULES', 'DM_GAME_DISPLAY_VERSIONS')   # brace lists of strings (the versions' {build, display} pairs flattened), each padded with NULLs in the table
+    same = [k for k in keys if all(k in d for _, _, d in rows) and len({d[k] for _, _, d in rows}) == 1]
+    for k in ('DM_GAME_SHARED_FONT_TTF', 'DM_GAME_NVN_API_MAJOR', 'DM_GAME_NVN_API_MINOR'):
+        if k in keys and k not in same: sys.exit(f'{k}: a key behind this macro (shared_font, device_api) is tested by the preprocessor and cannot differ per program')
+    typ = lambda v: 'const char *' if v.startswith('"') else 'uint64_t ' if v.endswith('ull') else 'int '
+    fld = lambda k: k[len('DM_GAME_'):].lower()
+    strs = lambda v: re.findall(r'"(?:[^"\\]|\\.)*"', v)
+    arr = [k for k in ARR if k in keys and k not in same]
+    scalars = [k for k in keys if k not in same and k not in arr]
+    for k in scalars:
+        vs = [d[k] for _, _, d in rows if k in d]
+        if any(v.startswith('{') for v in vs): sys.exit(f'{k}: a brace list that differs among the programs; not supported with programs')
+        if len(vs) != len(rows): sys.exit(f'{k}: only some of the programs have it; not supported with programs')
+        if len({typ(v) for v in vs}) > 1: sys.exit(f'{k}: different types among the programs')
+    sz = {k: max(len(strs(d.get(k, ''))) for _, _, d in rows) for k in arr}   # a list's size in the table: the longest among the programs
+    L = [f'// Generated by dm/games/game.py from the profiles of programs {", ".join(f"{n} ({g.id})" for n, g, _ in rows)}; do not edit', '#pragma once', '#include <stdint.h>', '#include <stddef.h>',
+         '#define DM_GAME_MULTI 1',
+         'typedef struct { int program; ' + ' '.join(f'{typ(rows[0][2][k])}{fld(k)};' for k in scalars) + ' ' + ' '.join(f'const char *{fld(k)}[{sz[k] or 1}];' for k in arr) + ' } dm_game_t;',
+         'static const dm_game_t dm_games[] __attribute__((unused)) = {']
+    for n, g, d in rows:
+        L.append('    {' + ', '.join([f'.program = {n}'] + [f'.{fld(k)} = {d[k]}' for k in scalars] + [f'.{fld(k)} = {{{", ".join(strs(d.get(k, "")) or ["NULL"])}}}' for k in arr]) + '},')
+    L += ['};', 'const dm_game_t *dm_game_cur(void);   // main.c: the entry of the program DM_PROGRAM names']
+    L += [f'#define {k} {rows[0][2][k]}' for k in same]
+    L += [f'#define {k} (dm_game_cur()->{fld(k)})' for k in scalars]
+    L += [f'#define {k} {{' + ', '.join(f'dm_game_cur()->{fld(k)}[{i}]' for i in range(sz[k])) + '}' for k in arr]
+    return '\n'.join(L + [''])
+
+
+def header_one(g):
+    """the host's game_profile.h: the profile constants the host uses, as macros"""
+    q = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    mods = g.words('modules')
+    vers = ', '.join('{' + q(b['main']) + ', ' + q(b['display']) + '}' for b in g.builds().values() if 'main' in b)
+    pi = g.get('present_interval', 'game')   # present interval: game = as the game sets it (as on the Switch), display = one frame per display tick
+    if pi not in ('game', 'display'): sys.exit(f'{g.id}: present_interval must be game or display: {pi}')
+    ft = g.get('fps_target', '0')   # frame rate cap of the rewriter's frame step (FRAME_STEP in the profile's patches.py: Tears of the Kingdom 1.4.3, Breath of the Wild 1.9.0) or of the engine's own frame limit (hle_fpslock.c): 0 = the game's own step, 30 / 60
+    if ft not in ('0', '30', '60'): sys.exit(f'{g.id}: fps_target must be 0, 30 or 60: {ft}')
+    fl = g.get('fps_limit', '0')   # Android: the host's frame limiter's default (hle_fpslock.c fps_limit_wait, a wait before each present): 0 = none, else at most that many frames a second; DM_FPS_LIMIT and the launcher's choice override it
+    if not fl.isdigit() or int(fl) and not 10 <= int(fl) <= 60: sys.exit(f'{g.id}: fps_limit must be 0 (none) or 10 to 60 frames a second: {fl}')
+    fh = g.get('fps_hold', 'on')   # whether the frame step may hold a frame longer than the cap's vsyncs when frames come late (hle_nvn.c fstep_tick): on / off
+    if fh not in ('on', 'off'): sys.exit(f'{g.id}: fps_hold must be on or off: {fh}')
+    try: g.cheats()   # the cheat files' names (their build gate): the host does not compile them in, but a wrong name would never load
+    except ValueError as e: sys.exit(str(e))
+    uls = g.get('ue_lod_scale', '0')   # Unreal's r.StaticMeshLODDistanceScale, raised to this (hle_uecvar.c; DM_UE_LOD_SCALE overrides): 0 = the game's own
+    try: uls_f = float(uls)
+    except ValueError: uls_f = -1
+    if not 0 <= uls_f <= 16: sys.exit(f"{g.id}: ue_lod_scale must be a scale in [0, 16] (0 = the game's own): {uls}")
+    # ue_set rows: <Unreal console variable> <value> [<environment variable>]: the host holds the variable at the value (hle_uecvar.c dm_ue_set_tick), a row with an environment
+    # variable only while it is 1 (the launcher's Game options toggle of an option row). The rewriter must find the name (dm/tools/ue_cvar.py NAMES, or REFS: registered by reference,
+    # its fixup the global itself); a value with a decimal point is a float, else an int
+    sys.path.insert(0, str(HERE.parent / 'tools')); import ue_cvar
+    ues = []
+    for r in g.values('ue_set'):
+        if not (len(r) in (2, 3) and r[0] in ue_cvar.NAMES + ue_cvar.REFS and re.fullmatch(r'-?\d+(\.\d+)?', r[1]) and (len(r) == 2 or re.fullmatch(r'[A-Z_][A-Z0-9_]*', r[2]))):
+            sys.exit(f'{g.id}: ue_set takes <a variable of dm/tools/ue_cvar.py NAMES or REFS> <an int, or a float with a decimal point> [<environment variable>]: {r}')
+        ues.append((r[0], r[1], r[2] if len(r) == 3 else '', int(r[0] in ue_cvar.REFS)))
+    mfb = g.get('mem_fileback', 'on')   # Android: file-backed pools' default (vka_mem.c fb_kinds; DM_MEM_FILEBACK overrides): off for a game that makes and finalizes shader-code pools all the time
+    if mfb not in ('on', 'off'): sys.exit(f"{g.id}: mem_fileback must be on or off: {mfb}")
+    pgb = g.get('pool_giveback', 'sync')   # Android: where a finalized pool's placed memory is given back (vka_mem.c mtl_pool_del; DM_VK_GIVEBACK_ASYNC overrides): sync on the game's thread, async on a worker
+    if pgb not in ('sync', 'async'): sys.exit(f"{g.id}: pool_giveback must be sync or async: {pgb}")
+    utp = g.get('ue_texture_pool', '0')   # Unreal's r.Streaming.PoolSize in MB, raised to this on the Mac (hle_uecvar.c; DM_UE_TEXTURE_POOL overrides, and turns it on for iOS): 0 = the game's own pool
+    if not utp.isdigit(): sys.exit(f"{g.id}: ue_texture_pool must be megabytes (0 = the game's own pool): {utp}")
+    ufc = g.get('ue_fps_cvar', 't.MaxFPS')   # the Unreal console variable the host writes fps_target into (hle_fpslock.c; found by name by the rewriter, ue_cvar.py NAMES): a game's own frame limit its settings apply to t.MaxFPS
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_.]{0,30}', ufc): sys.exit(f'{g.id}: ue_fps_cvar must be a console variable name: {ufc}')
+    ps = g.get('present_snap', 'off')   # present snapshots by default (nvn_mtl.m mtl_snap_on; DM_PRESENT_SNAP and the iOS launcher's Frame buffering override it): on / off
+    if ps not in ('on', 'off'): sys.exit(f'{g.id}: present_snap must be on or off: {ps}')
+    p4 = g.get('pso_mtl4', 'off')   # render pipelines through MTL4Compiler on iOS by default, with the pipeline archive and hybrid pipelines (on by default on the Mac; DM_PSO_MTL4 overrides): on / off
+    if p4 not in ('on', 'off'): sys.exit(f'{g.id}: pso_mtl4 must be on or off: {p4}')
+    pg = g.words('pso_gpu', '')   # GPU architectures the app gets the pipeline archive made offline for (the NSP script's --gpu, build_ipa.sh): when pso_mtl4 is on the app gets these instead of the default g18p, the A19 / A19 Pro of the iPhone 17 family (e.g. 'applegpu_g19p' for a device of the family after it); unset → the default. Whitespace-separated tokens, with or without the applegpu_ prefix
+    if pg and (len(pg) > 4 or any(w == 'none' or not re.fullmatch(r'(applegpu_)?[A-Za-z0-9]+', w) for w in pg)):
+        sys.exit(f"{g.id}: pso_gpu takes 1-4 whitespace-separated GPU architectures such as 'g18p applegpu_g19p' (each an optional applegpu_ prefix then an alphanumeric token; there is no none: omit the key for g18p with pso_mtl4 on, or no archive with pso_mtl4 off): {pg}")
+    et = g.get('enc_thread', 'off')   # Metal encoding on its own thread on the Mac by default (nvn_rec.h rec_on; on iOS it is on for every game; DM_NVN_ENC_THREAD overrides): on / off
+    if et not in ('on', 'off'): sys.exit(f'{g.id}: enc_thread must be on or off: {et}')
+    cp = g.get('core_preempt', 'off')   # same-core preemption approximation (hle_thread.c): on / off
+    if cp not in ('on', 'off'): sys.exit(f'{g.id}: core_preempt must be on or off: {cp}')
+    aba = g.get('alloc_big_align', 'off')   # nn::mem::StandardAllocator::Allocate aligns blocks of 64 KB or more to 64 KB (hle_os.c; Vanillaware's memory pool storage): on / off
+    if aba not in ('on', 'off'): sys.exit(f'{g.id}: alloc_big_align must be on or off: {aba}')
+    sf = g.get('shared_font', 'bfttf')   # what the shared-font address points at (hle_sdk16.c): bfttf = 8-byte header + TTF, ttf = the TTF alone
+    if sf not in ('bfttf', 'ttf'): sys.exit(f'{g.id}: shared_font must be bfttf or ttf: {sf}')
+    for rc in g.values('romfs_check'):   # a RomFS file line that tells the version's own data from another version's (the Android launcher's RomfsCheck: Prepare and the card): <path> <line | key:name> <expected | main>
+        line_ok = len(rc) == 3 and (rc[1].isdigit() and int(rc[1]) >= 1 or re.fullmatch(r'key:[A-Za-z0-9_]+', rc[1]) is not None)
+        if len(rc) != 3 or not rc[0] or rc[0].startswith('/') or '..' in rc[0].split('/') or not line_ok or not rc[2].strip() or any(c in ''.join(rc) for c in '|;'):
+            sys.exit(f"{g.id}: romfs_check takes <path in the RomFS> <line, from 1, or key:<name> of a MessagePack map> <expected text (no | or ;), or main for the version's main build ID>: {rc}")
+    try: scene_args(g)   # the launcher's 3D scene choices passed as game arguments (build.gradle sceneOf, SceneRes)
+    except ValueError as e: sys.exit(f'{g.id}: {e}')
+    aw = g.get('android_window', '')   # the Android launcher's default Game resolution for this game when the player chose none (Prefs.gameWindow): one of Prefs.WINDOWS
+    if aw and aw not in ('1920x1080', 'original', '1280x720'): sys.exit(f'{g.id}: android_window must be 1920x1080, original or 1280x720: {aw}')
+    pl = g.get('pad_layout', 'simple')   # the virtual gamepad's first layout (DmGamepad.m; afterwards whatever the player switched to in game is kept): simple = 2D, full = 3D (D-pad, right stick, L3 / R3),
+    if pl not in ('simple', 'full', 'touch'): sys.exit(f'{g.id}: pad_layout must be simple, full or touch: {pl}')   # touch = Tap (no control: every touch goes to the game's touch screen)
+    sks = g.get('shader_key_skip', '')   # control-section bytes the shader keys hash as zeros, <offset>+<length> (hle_nvn.c keys_hash, shader_split.py key_ctl; Batman: Arkham Knight: GLSLC's compile information, 0x770+0x78)
+    m = re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)\+(0x[0-9a-fA-F]+|\d+)', sks) if sks else None
+    if sks and (not m or not 0x30 <= int(m[1], 0) or not 0 < int(m[2], 0) or int(m[1], 0) + int(m[2], 0) > 0x880 or (int(m[1], 0) < 0x760 and int(m[1], 0) + int(m[2], 0) > 0x700)):   # not over +0x700..+0x75f, the code area and compute fields the tools read
+        sys.exit(f'{g.id}: shader_key_skip takes <offset>+<length> within the first 0x880 bytes of the control section, past its header (+0x30) and clear of +0x700..+0x75f: {sks}')
+    sko, skl = (int(m[1], 0), int(m[2], 0)) if m else (0, 0)
+    rcd = g.get('render_cond', 'off')   # NVN conditional rendering evaluated at replay, timestamp reports with counter 0 (nvn_mtl.m OP_RENDER_COND): on / off
+    if rcd not in ('on', 'off'): sys.exit(f'{g.id}: render_cond must be on or off: {rcd}')
+    tfu = g.get('tex_flush_upload', 'off')   # textures written by the CPU into a pool and published with nvnMemoryPoolFlushMappedRange are uploaded like packaged ones (hle_nvn.c): on / off
+    if tfu not in ('on', 'off'): sys.exit(f'{g.id}: tex_flush_upload must be on or off: {tfu}')
+    # A verified CPU staging upload: <main build ID>:<return address offset> of the game's nvnCommandBufferCopyBufferToTexture call whose source block the game reuses
+    # as soon as the call returns; the recording keeps the source bytes (hle_nvn.c copy_keep)
+    tcs = g.get('tex_copy_staging', '')
+    tcm = re.fullmatch(r'([0-9a-f]{32}):(0x[0-9a-f]+)', tcs) if tcs else None
+    if tcs and (not tcm or not 0 < int(tcm[2], 16) <= 0x7ffffffc or int(tcm[2], 16) % 4):
+        sys.exit(f'{g.id}: tex_copy_staging takes a main build ID and an aligned return address offset: {tcs}')
+    tdu = g.get('tex_dirty_upload', 'off')   # with tex_flush_upload: a registered texture the CPU writes after init without any flush is uploaded too (dirty pages, hle_nvn.c nvn_ft_written): on / off
+    if tdu not in ('on', 'off') or (tdu == 'on' and tfu != 'on'): sys.exit(f'{g.id}: tex_dirty_upload must be on or off, and needs tex_flush_upload on: {tdu}')
+    tds = g.get('tex_dyn_slots', 'off')   # shaders whose texture handle the translator could not trace to one slot: slot indices in c2, the bound slots in the fallback arrays (nvn_mtl.m): on / off
+    if tds not in ('on', 'off'): sys.exit(f'{g.id}: tex_dyn_slots must be on or off: {tds}')
+    tsf = g.get('tex_soft', 'off')   # large block-compressed packaged textures kept without their finest level (Android: vka_tex.c "Soft textures", vka_soft.h; from plumber-racer-2's nvn_mtl.m tex_soft): on / off
+    if tsf not in ('on', 'off'): sys.exit(f'{g.id}: tex_soft must be on or off: {tsf}')
+    rss = g.get('ram_saver_soft', 'on')   # Android: Game settings > RAM saver also turns tex_soft on for this game (DM_VK_RAM_SAVER; vka_tex.c soft_on): on / off (off for a game whose textures must stay whole)
+    if rss not in ('on', 'off'): sys.exit(f'{g.id}: ram_saver_soft must be on or off: {rss}')
+    evw = g.get('event_wait', 'on')   # Android: GPU event and sync waits across NVN queues honoured by the Vulkan replay (vka_worker.c qs_on; DM_VK_EVENT_WAIT overrides): on / off
+    if evw not in ('on', 'off'): sys.exit(f'{g.id}: event_wait must be on or off: {evw}')
+    oqs = g.get('occlusion_split_pass', 'off')
+    if oqs not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_split_pass must be on or off: {oqs}')
+    oqe = g.get('occlusion_split_every', '1')   # Android, with occlusion_split_pass: close the depth pass at every n-th such report (vka_exec.c oq_report; DM_VK_OQ_SPLIT_EVERY overrides)
+    if not oqe.isdigit() or not 1 <= int(oqe) <= 64: sys.exit(f'{g.id}: occlusion_split_every must be a whole number from 1 to 64: {oqe}')
+    oqt = g.get('occlusion_stop', 'off')   # Android: occlusion counting stops at a samples-passed report until the next reset (vka_exec.c oq_report; DM_VK_OQ_STOP overrides)
+    if oqt not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_stop must be on or off: {oqt}')
+    av1 = g.get('av1_decoder', 'hardware')   # Android: AV1 movies on the phone's hardware decoder (MediaCodec, the default) or dav1d frame-parallel (hle_movie_av1.c mav1_send)
+    if av1 not in ('hardware', 'dav1d'): sys.exit(f'{g.id}: av1_decoder must be hardware or dav1d: {av1}')
+    # Android, devices of 12 GB or less (MemTotal up to 12 GiB; vka_lowram.h): defaults the Vulkan replay takes there only, for a profile that sets them. 0 = not set
+    pcp = g.get('place_coalesce_pct', '')   # Android: the share of vm.max_map_count from which contiguous placed segments are joined (vka_mem.c coalesce_pressure; DM_VK_COALESCE_PCT overrides): unset = the host's 40
+    if pcp and not (pcp.isdigit() and int(pcp) <= 100): sys.exit(f'{g.id}: place_coalesce_pct must be a percentage from 0 (joined always) to 100: {pcp}')
+    lpp = g.get('low_ram_place_part_mb', '0')   # memory pools of at least this many MiB placed by parts (vka_mem.c part_min; the default elsewhere 1024, DM_VK_PLACE_PART_MB overrides)
+    if not lpp.isdigit() or int(lpp) and not 16 <= int(lpp) <= 65536: sys.exit(f'{g.id}: low_ram_place_part_mb must be 0 (not set) or 16 to 65536 MiB: {lpp}')
+    lic = g.get('low_ram_img_cache_max_mb', '0')   # a ceiling on the texture cache's measured limit, MiB (vka_tex.c img_limit_update; DM_VK_IMG_LIMIT_MB replaces both)
+    if not lic.isdigit() or int(lic) and not 512 <= int(lic) <= 65536: sys.exit(f'{g.id}: low_ram_img_cache_max_mb must be 0 (not set) or 512 to 65536 MiB: {lic}')
+    lap = g.get('low_ram_app_pool_mb', '0')   # the total GetInfo reports, MiB, below the profile's app_pool, which stays the pool (hle_svc.c reported_total; DM_APP_POOL_MB overrides)
+    if not lap.isdigit() or int(lap) and not 1024 <= int(lap) < g.int('app_pool') >> 20:
+        sys.exit(f"{g.id}: low_ram_app_pool_mb must be 0 (not set) or 1024 MiB to below the profile's app_pool ({g.int('app_pool') >> 20} MiB): {lap}")
+    vcr = g.get('vconv_range', 'off')   # vertex attributes converted on the CPU only over the vertices each draw reads (nvn_mtl.m vc_draw_range): on / off
+    if vcr not in ('on', 'off'): sys.exit(f'{g.id}: vconv_range must be on or off: {vcr}')
+    mml = g.get('mem_map_limit', 'on')   # MapPhysicalMemory refused beyond the application pool, as on Horizon (hle_svc.c): on / off
+    if mml not in ('on', 'off'): sys.exit(f'{g.id}: mem_map_limit must be on or off: {mml}')
+    gts = g.get('gpu_timestamps', 'submission')   # counter timestamps (nvn_mtl.m rep_ticks): submission = one time per submission, segment = the GPU start / end of the segment holding the report
+    if gts not in ('submission', 'segment'): sys.exit(f'{g.id}: gpu_timestamps must be submission or segment: {gts}')
+    # vrs_passes: the passes a coarser fragment shading rate may take (vka_draw.c vrs_pass; DM_VK_VRS_PASSES overrides): shapes as the GPU profile prints them, ',' between
+    vrsp = ','.join(x.strip() for x in g.get('vrs_passes', '').split(',') if x.strip())
+    if any(not re.fullmatch(r'(c[0-7]:\d+ )*(c[0-7]:\d+|d:\d+)', w) for w in vrsp.split(',') if vrsp) or len(vrsp) > 200:
+        sys.exit(f'{g.id}: vrs_passes takes pass shapes as the GPU profile prints them ("c0:97 d:130"), "," between them: {vrsp}')
+    tenv = ' '.join(g.get('turnip_env', '').split())   # Turnip's own variables for this game (vka_driver.c turnip_env; the environment's win): NAME=value ...
+    if any(not re.fullmatch(r'(TU|FD|IR3|MESA)_[A-Z0-9_]+=[A-Za-z0-9_,.:+=-]+', w) for w in tenv.split()) or len(tenv) > 200: sys.exit(f'{g.id}: turnip_env takes NAME=value words of Mesa variables (TU_, FD_, IR3_, MESA_), 200 characters at most: {tenv}')
+    rsub = ' '.join(g.get('romfs_substitute', '').split())   # damaged RomFS files (a .zs that is not a zstd stream) served as another image file (hle_fs.c img_serve; DM_ROMFS_SUBST overrides): <path>=<substitute path> ...
+    if any(w.count('=') != 1 or w.startswith(('=', '/')) or w.endswith('=') or '=/' in w for w in rsub.split()): sys.exit(f'{g.id}: romfs_substitute takes <path>=<substitute path> pairs, RomFS paths without a leading /: {rsub}')
+    dbr = g.get('draw_barriers', 'full')   # how draw passes are ordered (nvn_mtl.m barrier_game): full = each waits for all earlier GPU work, game = by the game's own barriers, so vertex work overlaps the previous pass's fragments
+    if dbr not in ('full', 'game'): sys.exit(f'{g.id}: draw_barriers must be full or game: {dbr}')
+    om = g.get('op_mode', 'console')   # the operation mode reported at start (hle_oe.c dm_opmode; DM_OPMODE overrides): console = docked, handheld = touch screen in use (Super Mario Galaxy's pointer)
+    if om not in ('console', 'handheld'): sys.exit(f'{g.id}: op_mode must be console or handheld: {om}')
+    if pl == 'touch' and om != 'handheld': sys.exit(f'{g.id}: pad_layout touch needs op_mode handheld (the touch screen reaches the game only in handheld mode)')
+    langs = g.words('languages', '')   # the console languages the game ships (hle_oe.c dm_lang_limit): the language it is given is one of them, as on a console, where the system gives a game only a language its control data lists. None = no limit
+    bad = [c for c in langs if c not in LANGUAGE_CODES]
+    if bad: sys.exit(f'{g.id}: languages: not a console language code: {" ".join(bad)} (the codes: {" ".join(LANGUAGE_CODES)})')
+    # dlss_input_range <lower_div> <upper_div>: nvnDlssNetworkBuilderGetOptimalSettings answers the input range ceil(output / lower_div) to ceil(output / upper_div) instead of
+    # the optimal size alone (hle_nvn.c, nvn_dlss_range.h; DM_NVN_DLSS_LOWER_DIV replaces lower_div), for a game that evaluates DLSS only inside that range
+    dlr = g.words('dlss_input_range', '')
+    if dlr and (len(dlr) != 2 or not all(x.isdigit() for x in dlr) or not 1 <= int(dlr[1]) <= int(dlr[0]) <= 16):
+        sys.exit(f'{g.id}: dlss_input_range takes <lower divisor> <upper divisor>, whole numbers with 1 <= upper <= lower <= 16: {" ".join(dlr)}')
+    dlo, dhi = (int(dlr[0]), int(dlr[1])) if dlr else (0, 0)
+    pm = g.get('perf_mode', 'follow')   # the performance mode reported (hle_oe.c): follow = the operation mode's (Boost docked, Normal handheld), boost = Boost always
+    if pm not in ('follow', 'boost'): sys.exit(f'{g.id}: perf_mode must be follow or boost: {pm}')
+    dmo = g.get('depth_mode', 'gl')   # the NVN depth mode the game sets, for the pipeline archive made offline (dm/gfx/tools/pso_offline.py; the host follows the game at run time): gl / zero
+    if dmo not in ('gl', 'zero'): sys.exit(f'{g.id}: depth_mode must be gl or zero: {dmo}')
+    wfn = []   # window size getters, one row per main build: <main build ID> <width fn> <height fn> <the game's own WxH> (loader.c window_apply; DM_WINDOW_SIZE=WxH sets the size, unset = the game's own)
+    if g.get('window_fn', ''):
+        for r in g.values('window_fn'):
+            if len(r) != 4 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in r[1:3]) or not re.fullmatch(r'\d{1,5}x\d{1,5}', r[3]):
+                sys.exit(f"{g.id}: window_fn takes <main build ID (32 hex)> <width function offset> <height function offset> <the game's own WxH>: {r}")
+            w, h = map(int, r[3].split('x'))
+            if not (0 < w < 65536 and 0 < h < 65536): sys.exit(f'{g.id}: window_fn size must be 1..65535 each: {r[3]}')
+            wfn.append('{' + q(r[0]) + f', {r[1]}, {r[2]}, {w}, {h}' + '}')
+    shp = []   # shape tables, one row per main build: <main build ID> <variant> <cam> <squeeze> <shift> <nshift> <fade> <top> <stretch> (word offsets; loader.c shape_apply writes them from DM_VK_PICTURE_ASPECT for the variant)
+    for r in (g.values('shape_table') if g.get('shape_table', '') else []):
+        if len(r) != 9 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not r[1].isalnum() or not all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in r[2:]):
+            sys.exit(f"{g.id}: shape_table takes <main build ID (32 hex)> <variant> and seven word offsets (cam squeeze shift nshift fade top stretch): {r}")
+        shp.append('{' + q(r[0]) + ', ' + q(r[1]) + ', {' + ', '.join(r[2:]) + '}}')
+    # fps_decouple sead: the game's speed follows its measured frame rate through sead's frame-rate controller, which the rewriter gates in main only for a profile with this key (dm/tools/nso_code.py sead_find,
+    # hle_fpslock.c sead_rate; pack_android.py build_rows keys it), and the Android launcher (build.gradle decoupleOf: a frame limit with presentation on the host's tick); a build's own place is an OBS row of its patches.py.
+    # fps_decouple skip: a game that counts frames skips the submit and present of frames behind real time through its own draw flag, at gates its patches.py OBS rows place (the
+    # rewriter takes them only with this key; Mario Tennis Fever, android/mtf_speed.c); the launcher shows Full game speed at low frame rates and keeps the game's own interval
+    dec = g.values('fps_decouple') if g.get('fps_decouple', '') else []
+    for r in dec:
+        if r not in (['sead'], ['skip']): sys.exit(f"{g.id}: fps_decouple takes sead (the rewriter finds the controller; a build's own place is an OBS row of the profile's patches.py) or skip (the game's own draw flag, at OBS rows of its patches.py): {r}")
+    if len(dec) > 1: sys.exit(f"{g.id}: one fps_decouple row (sead or skip): {dec}")
+    # fps_steps: the game's framework runs a whole number of fixed steps each frame and presents at that many vsyncs; the frame rate cap holds 60, 30 or 20 through it (hle_fpslock.c
+    # steps_tick). One row per main build: <main build ID> <global offset> <member offsets to the framework, comma-separated, or -> <mode field> <step count field>: the framework is at
+    # [main + global], then [that + each member]
+    fst = []
+    for r in g.values('fps_steps') if g.get('fps_steps', '') else []:
+        offs = r[2].split(',') if len(r) == 5 and r[2] != '-' else []
+        if len(r) != 5 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in [r[1], r[3], r[4], *offs]) or len(offs) > 3:
+            sys.exit(f"{g.id}: fps_steps takes <main build ID (32 hex)> <global offset> <member offsets, comma-separated (at most 3), or -> <mode field> <step count field>: {r}")
+        fst.append('{' + q(r[0]) + f', {r[1]}, {r[3]}, {r[4]}, {len(offs)}, ' + '{' + (', '.join(offs) or '0') + '}}')
+    # fps_half_draw: the game's engine has a flag that makes it draw and present every second step while it steps 60 times a second; the frame rate cap of 30 sets it
+    # (hle_fpslock.c half_tick). One row per build of the module that holds the flag: <module name> <build ID> <byte offset in the module> <bit mask in that byte>
+    fhd = []
+    for r in g.values('fps_half_draw') if g.get('fps_half_draw', '') else []:
+        if len(r) != 4 or not re.fullmatch(r'[a-z0-9_]+', r[0]) or not re.fullmatch(r'[0-9a-f]{32}', r[1]) or not re.fullmatch(r'0x[0-9a-fA-F]+', r[2]) or not re.fullmatch(r'0x[0-9a-fA-F]{1,2}', r[3]) or bin(int(r[3], 16)).count('1') != 1:
+            sys.exit(f"{g.id}: fps_half_draw takes <module name> <build ID (32 hex)> <byte offset> <bit mask (one bit of the byte)>: {r}")
+        fhd.append('{' + q(r[0]) + ', ' + q(r[1]) + f', {r[2]}, {r[3]}' + '}')
+    # fps_vmode: the game's frame interval in vsyncs and its 60 fps mode byte, which it sets itself through two setters whose stores carry observation gates (OBS_FPS_VMODE_IV / _MODE rows
+    # in the profile's patches.py); the frame rate cap and the frame limit hold 30 through the game's own 30 fps form (hle_fpslock.c vmode_tick). One row per main build:
+    # <main build ID> <interval global> <interval offset> <mode global> <mode byte offset>: the interval, an int32, at [main + global] + offset; the mode byte likewise
+    fvm = []
+    for r in g.values('fps_vmode') if g.get('fps_vmode', '') else []:
+        if len(r) != 5 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in r[1:]) or int(r[3], 16) > 0xffffffff or int(r[4], 16) > 0xffff:
+            sys.exit(f"{g.id}: fps_vmode takes <main build ID (32 hex)> <interval global> <interval offset> <mode global> <mode byte offset>: {r}")
+        fvm.append('{' + q(r[0]) + f', {r[1]}, {r[2]}, {r[3]}, {r[4]}' + '}')
+    drs = []   # the dynamic resolution controller's places, one row per main build: <main build ID> <params probe> <pick> <budget load> <preset flag> (probe.c drs_install)
+    for r in g.values('drs_ctl') if g.get('drs_ctl', '') else []:
+        if len(r) != 5 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in r[1:]):
+            sys.exit(f"{g.id}: drs_ctl takes <main build ID (32 hex)> <parameter object probe> <pick> <budget load> <preset flag> (offsets): {r}")
+        drs.append('{' + q(r[0]) + ', ' + ', '.join(r[1:]) + '}')
+    # Game resolution by the Switch 2 graphics scale (the Android launcher, build.gradle resolutionOf; the host reads DM_GRAPHICS_SCALE and DM_OPMODE, nothing is generated):
+    # <the launcher's choice: WxH or original> <scale 0|1|2> <console|handheld>, for a game that sizes its scenes by the scale rather than its window
+    if g.get('graphics_scale', ''):
+        seen = set()
+        for r in g.values('graphics_scale'):
+            if len(r) != 3 or not re.fullmatch(r'\d{1,5}x\d{1,5}|original', r[0]) or r[1] not in ('0', '1', '2') or r[2] not in ('console', 'handheld') or r[0] in seen:
+                sys.exit(f'{g.id}: graphics_scale takes <WxH | original> <scale 0|1|2> <console | handheld>, one row per choice: {r}')
+            seen.add(r[0])
+        if wfn: sys.exit(f'{g.id}: graphics_scale and window_fn are two levers for one setting: keep one')
+    # Dynamic resolution level lists, one row per main build: <main build ID> <size table offset> <levels> <list offset>:<length>... (loader.c levels_apply): for a game
+    # with no window getter, DM_WINDOW_SIZE=WxH caps the render size by lowering the lists (Game resolution as with window_fn: build.gradle resolutionOf)
+    rlv = []
+    if g.get('res_levels', ''):
+        for r in g.values('res_levels'):
+            if len(r) < 4 or len(r) > 3 + 12 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not re.fullmatch(r'0x[0-9a-fA-F]+', r[1]) or not re.fullmatch(r'\d{1,3}', r[2]) \
+                    or not all(re.fullmatch(r'0x[0-9a-fA-F]+:\d{1,2}', x) for x in r[3:]):
+                sys.exit(f"{g.id}: res_levels takes <main build ID (32 hex)> <size table offset> <levels> <list offset>:<length> (1 to 12 lists): {r}")
+            n = int(r[2])
+            if not 2 <= n <= 255: sys.exit(f'{g.id}: res_levels: the size table must have 2..255 levels: {r[2]}')
+            ls = [(x.split(':')[0], int(x.split(':')[1])) for x in r[3:]]
+            if not all(1 <= ln <= 32 for _, ln in ls): sys.exit(f'{g.id}: res_levels: each list is 1..32 bytes: {r}')
+            ls += [('0', 0)] * (12 - len(ls))
+            rlv.append('{' + q(r[0]) + f', {r[1]}, {n}, {len(r) - 3}, ' + '{' + ', '.join(f'{{{o}, {ln}}}' for o, ln in ls) + '}}')
+        if g.get('graphics_scale', ''): sys.exit(f'{g.id}: graphics_scale and res_levels are two levers for one setting: keep one')
+    # Render configurations the host rewrites (hle_render.c; README.md render_cfg): one row per main build, <main build ID> <slot table offset> <slots> <slot stride> <output field>
+    # <render field> <the game's own OWxOH/RWxRH per slot, comma-separated> original=<WxH> max_render=<WxH> min=<output height>; with one render_quality row,
+    # quality=<boost|normal>:<level> performance=<boost|normal>:<level> (the performance mode and the smallest largest-buffer level of each graphics quality)
+    rcf, rq = [], [0, 0, 0, 0]
+    if g.get('render_cfg', ''):
+        sz = lambda x: re.fullmatch(r'(\d{1,5})x(\d{1,5})', x)
+        for r in g.values('render_cfg'):
+            kv = dict(x.split('=', 1) for x in r[7:] if '=' in x)
+            ok = len(r) == 10 and re.fullmatch(r'[0-9a-f]{32}', r[0]) and all(re.fullmatch(r'0x[0-9a-fA-F]+', x) for x in (r[1], r[4], r[5])) and r[2].isdigit() and r[3].isdigit() \
+                and sorted(kv) == ['max_render', 'min', 'original'] and sz(kv['original']) and sz(kv['max_render']) and kv['min'] in ('480', '540', '720', '1080', '1440')
+            ents = [re.fullmatch(r'(\d{1,5})x(\d{1,5})/(\d{1,5})x(\d{1,5})', e) for e in r[6].split(',')] if ok else []
+            if not ok or not 1 <= int(r[2]) <= 8 or len(ents) != int(r[2]) or not all(ents) or int(r[3]) < 8 or int(r[3]) % 8 or abs(int(r[4], 0) - int(r[5], 0)) < 8 \
+                    or any(int(v) == 0 for e in ents for v in e.groups()) or any(int(v) == 0 for k in ('original', 'max_render') for v in sz(kv[k]).groups()):
+                sys.exit(f"{g.id}: render_cfg takes <main build ID (32 hex)> <slot table offset> <slots 1-8> <slot stride (a multiple of 8)> <output field> <render field (8 bytes apart at least)>"
+                         f" <OWxOH/RWxRH per slot, comma-separated> original=<WxH> max_render=<WxH> min=<480|540|720|1080|1440>: {r}")
+            ow, oh = map(int, sz(kv['original']).groups()); mw, mh = map(int, sz(kv['max_render']).groups())
+            rows_c = ', '.join('{' + ', '.join(e.groups()) + '}' for e in ents)
+            rcf.append('{' + q(r[0]) + f', {r[1]}, {r[2]}, {r[3]}, {r[4]}, {r[5]}, {{{rows_c}}}, {ow}, {oh}, {mw}, {mh}, {kv["min"]}' + '}')
+        for k in ('graphics_scale', 'window_fn', 'res_levels'):
+            if g.get(k, ''): sys.exit(f'{g.id}: render_cfg and {k} are two levers for one setting: keep one')
+        qr = g.values('render_quality')
+        words = dict(w.split('=', 1) for w in ' '.join(qr[0]).split() if '=' in w) if len(qr) == 1 else {}
+        m = [re.fullmatch(r'(boost|normal):([0-3])', words.get(k, '')) for k in ('quality', 'performance')]
+        if len(qr) != 1 or sorted(words) != ['performance', 'quality'] or len(' '.join(qr[0]).split()) != 2 or not all(m):
+            sys.exit(f'{g.id}: render_cfg needs one render_quality row: quality=<boost|normal>:<level 0-3> performance=<boost|normal>:<level 0-3>: {qr}')
+        rq = [int(m[0][1] == 'boost'), int(m[0][2]), int(m[1][1] == 'boost'), int(m[1][2])]
+    elif g.get('render_quality', ''): sys.exit(f'{g.id}: render_quality needs a render_cfg row')
+    # A render target pool the loader sizes (loader.c rt_pool_apply, dm/host/rt_pool.h; README.md rt_pool): <build ID> <module> <word offset> <the word there, 8 hex: movz w, lsl #16
+    # of the game's own MiB << 4> <the game's own MiB> then 1-4 larger sizes, ascending, each <MiB>=<WxH> (render_cfg's max_render while at least that size is written), and
+    # optionally out_h=<lines> (an output that tall or taller takes at least the first larger size). Needs a render_cfg row of the same main build (the setting that picks the
+    # size, the cap it raises) and a low-RAM key (the device gate: vka_low_ram)
+    rtp = []
+    for r in (g.values('rt_pool') if g.get('rt_pool', '') else []):
+        tiers = [re.fullmatch(r'(\d{1,4})=(\d{1,5})x(\d{1,5})', x) for x in r[5:] if not x.startswith('out_h=')]
+        outh = [x[6:] for x in r[5:] if x.startswith('out_h=')]
+        ok = len(r) >= 6 and re.fullmatch(r'[0-9a-f]{32}', r[0]) and r[1] in mods and re.fullmatch(r'0x[0-9a-fA-F]+', r[2]) and re.fullmatch(r'[0-9a-f]{8}', r[3]) \
+            and r[4].isdigit() and 1 <= len(tiers) <= 4 and all(tiers) and len(outh) <= 1 and all(x.isdigit() and 0 < int(x) <= 4320 for x in outh) \
+            and all(not x.startswith('out_h=') for x in r[5:5 + len(tiers)])
+        if ok:
+            w, base, off = int(r[3], 16), int(r[4]), int(r[2], 0)
+            mbs = [int(t[1]) for t in tiers]; ws = [int(t[2]) for t in tiers]; hs = [int(t[3]) for t in tiers]
+            ok = (w & 0xFFE00000) == 0x52A00000 and (w >> 5) & 0xFFFF == base << 4 and 16 <= base < mbs[0] and all(a < b for a, b in zip(mbs, mbs[1:])) and mbs[-1] <= 4095 \
+                and off % 4 == 0 and all(ws) and all(hs) and all(a <= b and c <= d for a, b, c, d in zip(ws, ws[1:], hs, hs[1:]))
+        if not ok:
+            sys.exit(f"{g.id}: rt_pool takes <build ID (32 hex)> <module> <word offset (a multiple of 4)> <the word there (8 hex): movz w, #<the game's own MiB << 4>, lsl #16>"
+                     f" <the game's own MiB> <MiB>=<max_render WxH> (1 to 4, the MiB ascending up to 4095, the sizes not shrinking) [out_h=<lines>]: {r}")
+        rc = [x for x in g.values('render_cfg') if x and x[0] == r[0]]
+        if r[1] != 'main' or len(rc) != 1:
+            sys.exit(f'{g.id}: rt_pool needs a render_cfg row of the same main build (the setting that picks the size, the max_render it raises): {r}')
+        cm = dict(x.split('=', 1) for x in rc[0][7:] if '=' in x).get('max_render', '0x0').split('x')
+        if ws[0] < int(cm[0]) or hs[0] < int(cm[1]):
+            sys.exit(f"{g.id}: rt_pool max_render must be at least render_cfg's {'x'.join(cm)}: {r}")
+        if not (int(lpp) or int(lic) or int(lap)):
+            sys.exit(f"{g.id}: rt_pool needs a low-RAM key (low_ram_place_part_mb, low_ram_img_cache_max_mb or low_ram_app_pool_mb), the device gate: a device of 12 GB or less gets a larger pool only when the starting setting needs it, a larger device at least the first larger size")
+        if any(x.startswith('{' + q(r[0]) + ', ' + q(r[1]) + ',') for x in rtp): sys.exit(f'{g.id}: rt_pool: one row per build and module: {r}')
+        arr = lambda v: '{' + ', '.join(map(str, v)) + '}'
+        rtp.append('{' + q(r[0]) + f', {q(r[1])}, {r[2]}, 0x{r[3]}u, {base}, {len(mbs)}, {arr(mbs)}, {arr(ws)}, {arr(hs)}, {outh[0] if outh else 0}' + '}')
+    # Depth-only mesh prepass draws of mesh modules Qualcomm's driver draws wrong (vka_draw.c mesh_cut; a workaround, cause open: rendering.md "Depth-only mesh prepass
+    # drawn as spikes on Qualcomm's driver"): one row per pair, <prepass mesh shader key> <colour pass mesh shader key> [<map>], 16 hex digits each. The map says where the
+    # colour mesh module writes what the prepass mesh module writes: <prepass location>:<colour location>,... (locations 0-14; "-": none of them). The prepass is then
+    # drawn with the colour mesh module and its own pixel shader, those inputs moved and the others (0, 0, 0, 1). Without a map it is skipped and EQUAL drawn as LEQUAL
+    mpc = []
+    for r in g.values('mesh_prepass_cut'):
+        if len(r) not in (2, 3) or not all(re.fullmatch(r'[0-9a-f]{16}', x) for x in r[:2]) or r[0] == r[1]:
+            sys.exit(f'{g.id}: mesh_prepass_cut takes <prepass mesh shader key> <colour pass mesh shader key> [<map>], two different keys of 16 lowercase hex digits: {r}')
+        m, has = (1 << 64) - 1, 0
+        if len(r) == 3:
+            has = 1
+            for it in ([] if r[2] == '-' else r[2].split(',')):
+                a = re.fullmatch(r'(\d+):(\d+)', it)
+                if not a or not all(0 <= int(x) <= 14 for x in a.groups()) or (m >> 4 * int(a[1]) & 15) != 15 or any((m >> 4 * k & 15) == int(a[2]) for k in range(15)):
+                    sys.exit(f'{g.id}: mesh_prepass_cut: a map is <prepass location>:<colour location>,... (0-14, each location once on either side) or -: {r}')
+                m = m & ~(15 << 4 * int(a[1])) | int(a[2]) << 4 * int(a[1])
+        mpc.append(f'{{0x{r[0]}ull, 0x{r[1]}ull, 0x{m:016x}ull, {has}}}')
+    if len(mpc) > 64: sys.exit(f'{g.id}: mesh_prepass_cut: at most 64 pairs')
+    vegetation = []
+    for row in g.values('mesh_vegetation_cut'):
+        if len(row) != 2 or not all(re.fullmatch(r'[0-9a-f]{16}', key) for key in row) or row[0] == row[1]:
+            sys.exit(f'{g.id}: mesh_vegetation_cut takes two different mesh shader keys: {row}')
+        vegetation.extend(row)
+    if len(vegetation) > 128 or len(vegetation) != len(set(vegetation)):
+        sys.exit(f'{g.id}: mesh_vegetation_cut: at most 64 pairs, with unique keys')
+    for r in g.values('option'):
+        if len(r) < 3 or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', r[0]) or not r[1].strip() or not r[2].strip():
+            sys.exit(f'{g.id}: option takes <ENV name> <label> <one-line description> [restart|live|settings] [implies=<ENV>] [needs=<marker>]: {r}')
+        for col in r[3:]:
+            for tok in col.split():
+                if tok in ('restart', 'live', 'settings'):
+                    pass
+                elif tok.startswith('implies='):
+                    imp = tok.split('=', 1)[1]
+                    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', imp):
+                        sys.exit(f'{g.id}: option implies takes an environment variable name: {tok}')
+                elif tok.startswith('needs='):
+                    mk = tok.split('=', 1)[1]
+                    if not re.fullmatch(r'[A-Za-z0-9_]+', mk):
+                        sys.exit(f'{g.id}: option needs takes a fixup marker: {tok}')
+                else:
+                    sys.exit(f'{g.id}: option unknown attribute (expected restart|live|settings, implies=<ENV>, needs=<marker>): {tok}')
+    # Shaders whose subgroup operations run as subgroups of one invocation on Qualcomm's own driver even where the device has them (vka_shader.c single_lane, one_lane_forced;
+    # a workaround, Android): one key per row
+    sol = []
+    for r in g.values('subgroup_one_lane'):
+        if len(r) != 1 or not re.fullmatch(r'[0-9a-f]{16}', r[0]): sys.exit(f'{g.id}: subgroup_one_lane takes one shader key of 16 lowercase hex digits: {r}')
+        sol.append(f'0x{r[0]}ull')
+    if len(sol) > 16: sys.exit(f'{g.id}: subgroup_one_lane: at most 16 keys')
+    fgl = fg_rows(g)   # the motion-vector frame generator's rows (vka_fgprof.c), Android
+    api = g.get('device_api', '55.15')   # the NVN API major.minor version nvnDeviceGetInteger reports (hle_nvn.c)
+    if not re.fullmatch(r'\d+\.\d+', api): sys.exit(f'{g.id}: device_api must be major.minor: {api}')
+    scov = g.words('shader_covers', '')   # additional registered builds verified to be covered by shader_versions' committed tables (Hades II v655360, FIFA 23 v196608)
+    if scov:
+        builds, sv = g.builds(), set(g.words('shader_versions', ''))
+        if bad := [v for v in scov if v not in builds]: sys.exit(f'{g.id}: shader_covers names unregistered build(s): {" ".join(bad)}')
+        if dup := [v for v in scov if v in sv]: sys.exit(f'{g.id}: shader_covers repeats shader_versions: {" ".join(dup)}')
+    src = f'dm/games/{g.id}' if g.dir.parent == HERE else str(g.dir)
+    bcat = []
+    for row in g.values('local_bcat'):
+        if len(row) not in (4, 5):
+            sys.exit(f'{g.id}: local_bcat takes a main build ID, directory, file, record size or alignment and optional login host: {row}')
+        build, directory, file, size, *hosts = row
+        if (not re.fullmatch(r'[a-f0-9]{32}', build)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{1,31}', directory)
+                or (file != '*' and not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,30}', file))
+                or not re.fullmatch(r'[1-9][0-9]{0,4}', size)
+                or hosts and not re.fullmatch(r'[a-z0-9.-]{1,253}', hosts[0])):
+            sys.exit(f'{g.id}: invalid local_bcat row: {row}')
+        host = q(hosts[0]) if hosts else 'NULL'
+        bcat.append(f'{{{q(build)}, {q(directory)}, {q(file)}, {size}, {host}}}')
+    L = [f'// Generated by dm/games/game.py from {src}/game.tsv; do not edit',
+         '#pragma once',
+         f'#define DM_GAME_ID {q(g.id)}',
+         f'#define DM_GAME_NAME {q(g.get("name"))}',
+         f'#define DM_GAME_PROGRAM_ID 0x{int(g.get("program_id"), 16):016X}ull',
+         f'#define DM_GAME_MODULES {{{", ".join(map(q, mods))}}}',
+         f'#define DM_GAME_NMOD {len(mods)}',
+         f'#define DM_GAME_ROMFS_MARKER {q(g.get("romfs_marker"))}',
+         *(['#define DM_GAME_LOCAL_BCAT {' + ', '.join(bcat) + '}'] if bcat else []),
+         f'#define DM_GAME_MEM_RESERVE {g.int("mem_reserve"):#x}ull',
+         f'#define DM_GAME_MEM_ALIAS {g.int("mem_alias"):#x}ull',
+         f'#define DM_GAME_MEM_STACK {g.int("mem_stack"):#x}ull',
+         f'#define DM_GAME_APP_POOL {g.int("app_pool"):#x}ull',
+         f'#define DM_GAME_MEM_USED {int(g.get("mem_used", "0x4000000"), 0):#x}ull',   # used memory reported beside the heap (hle_svc.c GetInfo UsedMemorySize)
+         f'#define DM_GAME_SYS_RESOURCE {int(g.get("sys_resource", "0x2000000"), 0):#x}ull',   # the NPDM's system resource size (hle_svc.c GetInfo TotalSystemResourceSize; 0 = no virtual address memory)
+         f'#define DM_GAME_CORE_MASK {int(g.get("core_mask", "0x7"), 0):#x}ull',   # the cores the NPDM's thread capability allows (hle_svc.c GetInfo CoreMask; cores 0-2 without the key)
+         f'#define DM_GAME_ARGS {q(g.get("game_args", ""))}',   # game arguments when the command line gives none (main.c; Octopath Traveler 0: Unreal's -SwitchVirtualAddressSpaceSize=)
+         f'#define DM_GAME_ENV {q(g.get("game_env", ""))}',   # KEY=VALUE pairs getenv answers (hle_os.c; Absolum: .NET's DOTNET_GCRegionRange)
+         f'#define DM_GAME_LAUNCH_PARAM {q(g.get("launch_param", ""))}',   # what oe::TryPopLaunchParameter hands over once (hle_oe.c; a program another program of the application launches: Super Mario 3D All-Stars)
+         f'#define DM_GAME_FASTBOOT_ENV {q(g.get("fastboot_env", ""))}',   # KEY=VALUE host switches DM_FASTBOOT=1 sets for a test run (main.c fastboot_apply; the environment and env.txt win)
+         f'#define DM_GAME_DEVTOOLS {q(g.get("devtools", ""))}',   # the dev tools' build and code offsets for this game (probe.c devrow: DM_TELEPORT, DM_POSE_SET / _GET)
+         f'#define DM_GAME_MEM_MAP_LIMIT {int(mml == "on")}',
+         f'#define DM_GAME_STDALLOC_CAP {int(g.get("stdalloc_cap", "0"), 0):#x}ull',   # StandardAllocator's address space with virtual address memory (hle_svc.c); 0 = what the alias region has room for
+         f'#define DM_GAME_DISPLAY_VERSIONS {vers}',
+         f'#define DM_GAME_PRESENT_DISPLAY {int(pi == "display")}',
+         f'#define DM_GAME_CORE_PREEMPT {int(cp == "on")}',
+         f'#define DM_GAME_ALLOC_BIG_ALIGN {int(aba == "on")}',
+         f'#define DM_GAME_FPS_TARGET {int(ft)}',
+         f'#define DM_GAME_FPS_HOLD {int(fh == "on")}',
+         f'#define DM_GAME_FPS_LIMIT {int(fl)}',
+         f'#define DM_GAME_UE_TEXTURE_POOL {int(utp)}',
+         f'#define DM_GAME_UE_LOD_SCALE {uls_f!r}f',
+         f'#define DM_GAME_MEM_FILEBACK {int(mfb == "on")}',
+         f'#define DM_GAME_POOL_GIVEBACK_ASYNC {int(pgb == "async")}',
+         f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
+         *([f'#define DM_GAME_UE_SET {{' + ', '.join(f'{{{q(n)}, {q(v)}, {q(e)}, {ref}}}' for n, v, e, ref in ues) + '}'] if ues else []),
+         f'#define DM_GAME_PRESENT_SNAP {int(ps == "on")}',
+         f'#define DM_GAME_PSO_MTL4 {int(p4 == "on")}',
+         f'#define DM_GAME_ENC_THREAD {int(et == "on")}',
+         *([f'#define DM_GAME_SHARED_FONT_TTF {int(sf == "ttf")}'] if g.get('shared_font', '') else []),   # without the key the host decides by the SDK version (hle_sdk16.c)
+         f'#define DM_GAME_PAD_LAYOUT {("simple", "full", "touch").index(pl)}',
+         f'#define DM_GAME_OPMODE {int(om == "console")}',
+         f'#define DM_GAME_PERF_BOOST {int(pm == "boost")}',
+         f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
+         *([f'#define DM_GAME_DLSS_INPUT_LOWER_DIV {dlo}', f'#define DM_GAME_DLSS_INPUT_UPPER_DIV {dhi}'] if dlr else []),   # without the key no lines (hle_nvn.c: 0 0, the optimal size alone)
+         f'#define DM_GAME_TEX_FLUSH_UPLOAD {int(tfu == "on")}',
+         f'#define DM_GAME_TEX_COPY_STAGING_BUILD {q(tcm[1] if tcm else "")}',
+         f'#define DM_GAME_TEX_COPY_STAGING_PC {tcm[2] if tcm else 0}',
+         f'#define DM_GAME_SHADER_KEY_SKIP_OFF {sko:#x}', f'#define DM_GAME_SHADER_KEY_SKIP_LEN {skl:#x}',
+         f'#define DM_GAME_RENDER_COND {int(rcd == "on")}',
+         f'#define DM_GAME_TEX_DIRTY_UPLOAD {int(tdu == "on")}',
+         f'#define DM_GAME_TEX_DYN_SLOTS {int(tds == "on")}',
+         f'#define DM_GAME_TEX_SOFT {int(tsf == "on")}',
+         f'#define DM_GAME_RAM_SAVER_SOFT {int(rss == "on")}',
+         f'#define DM_GAME_OCCLUSION_SPLIT_PASS {int(oqs == "on")}',
+         f'#define DM_GAME_OCCLUSION_SPLIT_EVERY {int(oqe)}',
+         f'#define DM_GAME_OCCLUSION_STOP {int(oqt == "on")}',
+         f'#define DM_GAME_EVENT_WAIT {int(evw == "on")}',
+         f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',
+         f'#define DM_GAME_DRAW_BARRIERS_GAME {int(dbr == "game")}',
+         f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
+         f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
+         f'#define DM_GAME_PLACE_COALESCE_PCT {int(pcp) if pcp else -1}',
+         f'#define DM_GAME_LOW_RAM_PLACE_PART_MB {int(lpp)}', f'#define DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB {int(lic)}', f'#define DM_GAME_LOW_RAM_APP_POOL_MB {int(lap)}',
+         f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',
+         f'#define DM_GAME_TURNIP_ENV {q(tenv)}',
+         f'#define DM_GAME_VRS_PASSES {q(vrsp)}',
+         '#define DM_GAME_WINDOW_FN {' + (', '.join(wfn) or '{"", 0, 0, 0, 0}') + '}', f'#define DM_GAME_NWINDOW_FN {len(wfn)}',
+         '#define DM_GAME_SHAPE_TABLE {' + (', '.join(shp) or '{"", "", {0}}') + '}', f'#define DM_GAME_NSHAPE_TABLE {len(shp)}',
+         '#define DM_GAME_SUBGROUP_ONE_LANE {' + (', '.join(sol) or '0') + '}', f'#define DM_GAME_NSUBGROUP_ONE_LANE {len(sol)}',
+         '#define DM_GAME_MESH_VEGETATION_CUT {' + (', '.join(f'0x{k}ull' for k in vegetation) or '0') + '}',
+         f'#define DM_GAME_NMESH_VEGETATION_CUT {len(vegetation)}',
+         '#define DM_GAME_MESH_PREPASS_CUT {' + (', '.join(mpc) or '{0, 0, 0, 0}') + '}', f'#define DM_GAME_NMESH_PREPASS_CUT {len(mpc)}',
+
+         '#define DM_GAME_FPS_STEPS {' + (', '.join(fst) or '{"", 0, 0, 0, 0, {0}}') + '}', f'#define DM_GAME_NFPS_STEPS {len(fst)}',
+         '#define DM_GAME_FPS_HALF_DRAW {' + (', '.join(fhd) or '{"", "", 0, 0}') + '}', f'#define DM_GAME_NFPS_HALF_DRAW {len(fhd)}',
+         '#define DM_GAME_FPS_VMODE {' + (', '.join(fvm) or '{"", 0, 0, 0, 0}') + '}', f'#define DM_GAME_NFPS_VMODE {len(fvm)}',
+         f'#define DM_GAME_DRS_CTL {{{", ".join(drs) or "{\"\", 0, 0, 0, 0}"}}}', f'#define DM_GAME_NDRS_CTL {len(drs)}',
+         '#define DM_GAME_RENDER_CFG {' + (', '.join(rcf) or '{"", 0, 0, 0, 0, 0, {{0, 0, 0, 0}}, 0, 0, 0, 0, 0}') + '}', f'#define DM_GAME_NRENDER_CFG {len(rcf)}',
+         '#define DM_GAME_RENDER_QUALITY {' + ', '.join(map(str, rq)) + '}', f'#define DM_GAME_RENDER_DEFAULT_OUT {q(aw or "1920x1080")}',
+         '#define DM_GAME_RT_POOL {' + (', '.join(rtp) or '{"", "", 0, 0, 0, 0, {0}, {0}, {0}, 0}') + '}', f'#define DM_GAME_NRT_POOL {len(rtp)}',
+         '#define DM_GAME_RES_LEVELS {' + (', '.join(rlv) or '{"", 0, 0, 0, {{0, 0}}}') + '}', f'#define DM_GAME_NRES_LEVELS {len(rlv)}',
+         *fgl,
+         *([f'#define DM_GAME_NVN_API_MAJOR {api.split(".")[0]}', f'#define DM_GAME_NVN_API_MINOR {api.split(".")[1]}'] if g.get('device_api', '') else []),   # without the key: by the SDK version (hle_nvn.c nvn_api)
+         '']
+    return '\n'.join(L)
+
+
+SEED = 'vk_prewarm.bin'   # the profile's prewarm seed list (dm/gfx/vk_android/vka_pwlist.h; made by dm/tools/vk_prewarm.py)
+COMPUTE_SEED = 'vk_prewarm_compute.tsv'
+
+
+def seed_header(g):   # vk_prewarm_seed.h: the seed's bytes and compute keys for vka_pso.c
+    p = g.dir / SEED
+    b = p.read_bytes() if p.is_file() else b''
+    p = g.dir / COMPUTE_SEED
+    keys = {}
+    if p.is_file():
+        for i, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1):
+            key = line.partition('#')[0].strip().lower()
+            if not key:
+                continue
+            if not re.fullmatch(r'[0-9a-f]{16}', key) or key == '0' * 16:
+                raise ValueError(f'{p}:{i}: expected a nonzero 16-digit shader key')
+            keys[key] = None
+    L = [f'// Generated by dm/games/game.py seed from {g.id}/{SEED} and {COMPUTE_SEED}. Do not edit', '#include <stddef.h>', '#include <stdint.h>',
+         f'static const unsigned char dm_vk_prewarm_seed[{max(len(b), 1)}] __attribute__((aligned(8))) = {{']
+    for i in range(0, len(b), 32): L.append(''.join(f'{x},' for x in b[i:i + 32]))
+    if not b: L.append('0')
+    L += ['};', f'static const size_t dm_vk_prewarm_seed_len = {len(b)};',
+          'static const uint64_t dm_vk_prewarm_compute[] = {',
+          *(f'    UINT64_C(0x{key}),' for key in keys), *(['    0,'] if not keys else []),
+          '};', f'static const size_t dm_vk_prewarm_compute_count = {len(keys)};', '']
+    return '\n'.join(L)
+
+
+def write_if_changed(out, text):   # written only when it changes: make runs this every time (the profile folder can change under the same GAME), and an unchanged header must not rebuild the host
+    out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
+    if not (out.exists() and out.read_text() == text):
+        tmp = out.with_name(out.name + '.tmp'); tmp.write_text(text); tmp.replace(out)
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if a == ['list']:
+        for g in all_games(): print(f'{g.id}\t{g.title_id:016X}\t{g.get("name", "")}')
+    elif len(a) == 3 and a[0] == 'header':
+        write_if_changed(a[2], header(load(a[1])))
+    elif len(a) == 3 and a[0] == 'seed':
+        write_if_changed(a[2], seed_header(load(a[1])))
+    elif len(a) == 2 and a[0] == 'dir':
+        print(load(a[1]).dir)
+    elif len(a) == 3 and a[0] == 'link':   # link → the profile folder (replaced when it points elsewhere)
+        d, ln = load(a[1]).dir, Path(a[2]); ln.parent.mkdir(parents=True, exist_ok=True)
+        if not (ln.is_symlink() and Path(os.readlink(ln)) == d):
+            if ln.is_symlink() or ln.exists(): ln.unlink()
+            ln.symlink_to(d)
+    elif len(a) in (2, 3):
+        print(load(a[0]).get(*a[1:]))
+    else:
+        sys.exit(__doc__ or 'usage: game.py list | game.py <id> <key> [<default>] | game.py header <id> <out.h> | game.py seed <id> <out.h> | game.py dir <id> | game.py link <id> <link>')

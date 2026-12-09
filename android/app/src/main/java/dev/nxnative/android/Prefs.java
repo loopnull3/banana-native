@@ -134,7 +134,7 @@ final class Prefs {
         int i = java.util.Arrays.asList(WINDOWS).indexOf(v);
         return i < 0 ? v : (shortName ? WINDOW_SHORT : WINDOW_NAMES)[i];
     }
-    static String window(Context c) { return of(c).getString("window", DeviceTune.window(tuned(c), WINDOW_DEFAULT)); }   // the Z Flip5 tuning's default: Phone 720p (DeviceTune)
+    static String window(Context c) { return of(c).getString("window", DeviceTune.window(tuned(c), WINDOW_DEFAULT)); }   // the Z Flip5 tuning's default: Phone 1080p, the panel's lines (DeviceTune)
     static void window(Context c, String v) { of(c).edit().putString("window", v).commit(); }
 
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value

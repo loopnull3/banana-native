@@ -10,7 +10,7 @@ game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system
 graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
 
 > [!TIP]
-> **This fork is tuned for the Samsung Galaxy Z Flip5 with Mesa Turnip**, for the highest frame rate: Phone 540p, the installed Turnip as the default driver,
+> **This fork is tuned for the Samsung Galaxy Z Flip5 with Mesa Turnip**, for the highest frame rate at full resolution: Phone 1080p, the installed Turnip as the default driver,
 > Keep GPU clock up, frame generation at 120 fps once your Lossless.dll is in the app, and RAM saver on 8 GB. What it changes, how to build and install it: [ZFLIP5.md](ZFLIP5.md) (Korean, with an English summary).
 
 > [!NOTE]

@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Defaults for the Samsung Galaxy Z Flip5, the phone this fork is tuned for (ZFLIP5.md), chosen for the highest frame rate over picture quality and heat. What sets
+ * Defaults for the Samsung Galaxy Z Flip5, the phone this fork is tuned for (ZFLIP5.md), chosen for the highest frame rate at the panel's full resolution. What sets
  * it apart from the phones the project measures on (Snapdragon 8 Elite class, 12-16 GB): a Snapdragon 8 Gen 2 for Galaxy (Adreno 740 at 719 MHz, about half the GPU of
  * an Adreno 840), 8 GB of RAM (Android reports about 7.3 GiB, below the 12 GB the README asks for), a 6.7" 2640x1080 120 Hz panel, and a flip phone's small body,
  * which reaches its skin temperature limit within minutes of a heavy game.
@@ -16,9 +16,10 @@ import java.util.Locale;
  * own setting, then a recommendation for this phone (game.tsv recommend rows), then Settings, then these, then the built-in defaults; and the host switches it passes
  * come before every other line, so the launcher's settings, env.txt and a game's Extra environment win over them. What it sets:
  * <ul>
- * <li>Game resolution: Phone 540p (WINDOW) when neither the game nor Settings has a choice and the game's profile has no android_window of its own (Prefs.window,
- *     Prefs.defaultWindow). A quarter of the pixels of 1080p: the largest lever for a GPU-bound game on the Adreno 740, and less memory for the render targets.
- *     A game with Resolution presets keeps its own default preset (Prefs.resolutionChoice).</li>
+ * <li>Game resolution: Phone 1080p (WINDOW) when neither the game nor Settings has a choice and the game's profile has no android_window of its own (Prefs.window,
+ *     Prefs.defaultWindow): the panel's own 1080 lines, the sharpest picture it can show (a larger window only renders pixels the panel cannot show). A game with
+ *     dynamic resolution (Prefs.DRS, 40-100 % by default) steps below it only while a frame is too heavy. A game with Resolution presets keeps its own default preset
+ *     (Prefs.resolutionChoice).</li>
  * <li>Keep GPU clock up (Game settings › Speed, DM_VK_ADPF_SPAN_ANY=1): on for a game the player did not set and no recommendation covers (Prefs.keepGpuUp). With
  *     Turnip on the Adreno 740 (a host-DCVS kernel) it is the KGSL floor at the highest clock, so the GPU does not idle down in a menu and stay low after it
  *     (docs/reference/frame-rate.md "The GPU stays at a low clock after a menu"); the cost is heat.</li>
@@ -38,8 +39,8 @@ final class DeviceTune {
 
     /** -PnxDevice=zflip5 (BuildConfig.NX_DEVICE) */
     static final String ZFLIP5 = "zflip5";
-    /** The Game resolution default (one of Prefs.WINDOWS): Phone 540p */
-    static final String WINDOW = "960x540";
+    /** The Game resolution default (one of Prefs.WINDOWS): Phone 1080p, the panel's 1080 lines */
+    static final String WINDOW = "1920x1080";
     /** A phone of 8 GB: MemTotal at most this (an 8 GB phone reports about 7.3-7.6 GiB, a 12 GB one 10.5-11.5) */
     static final long SMALL_RAM = 9L << 30;
     /** Frame generation's target with the tuning, fps (Lsfg.target: clamped to what the panel offers, 60 / 90 / 120) */

@@ -1,5 +1,5 @@
 """The Samsung Galaxy Z Flip5 tuning (ZFLIP5.md; DeviceTune.java with android/app/src/jvmtest's DeviceTuneJvmTest): which phones and builds it applies to, its
-defaults (Phone 540p, Turnip, Keep GPU clock up, frame generation at 120 fps, RAM saver on 8 GB, the host switches), and that the launcher, Gradle and the switch tables are wired to it. The JVM part is skipped
+defaults (Phone 1080p, Turnip, Keep GPU clock up, frame generation at 120 fps, RAM saver on 8 GB, the host switches), and that the launcher, Gradle and the switch tables are wired to it. The JVM part is skipped
 without a JDK."""
 import re
 import shutil
@@ -45,8 +45,8 @@ class Tune(unittest.TestCase):
         self.assertEqual(self.java('on', '-', 'SM-S918B'), 'false')
 
     def test_window(self):
-        self.assertEqual(self.java('window', 'true', '1920x1080'), '960x540')
-        self.assertEqual(self.java('window', 'false', '1920x1080'), '1920x1080')
+        self.assertEqual(self.java('window', 'true', '1280x720'), '1920x1080')   # the panel's 1080 lines, whatever the built-in default
+        self.assertEqual(self.java('window', 'false', '1280x720'), '1280x720')
 
     def test_ram_saver(self):
         self.assertEqual(self.java('ram', 'true', FLIP5), 'true')
@@ -75,7 +75,7 @@ class Tune(unittest.TestCase):
     def test_note(self):
         n = self.java('note', 'true', 'zflip5', 'SM-F731N', FLIP5)
         self.assertTrue(n.startswith('[nxlaunch] device tune: Galaxy Z Flip5 (this build; model SM-F731N, MemTotal 7.3 GiB)'), n)
-        self.assertIn('Game resolution default 960x540', n)
+        self.assertIn('Game resolution default 1920x1080', n)
         self.assertIn('Keep GPU clock up default on, frame generation default on at 120 fps', n)
         self.assertIn('RAM saver default on (8 GB or less)', n)
         self.assertIn('host defaults DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000', n)

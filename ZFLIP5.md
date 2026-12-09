@@ -16,11 +16,11 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 | 발열 | 작은 폴더블 바디 | 무거운 게임에서 몇 분 안에 스로틀링, 프레임이 20–40 fps 사이를 오르내림 |
 | 화면 | 6.7" 2640x1080 120 Hz | 1080p 렌더링은 GPU 부담이 큼 |
 
-그래서 이 빌드는 **화질과 발열보다 프레임을 우선**하도록 **기본값**만 바꿉니다. 직접 고른 설정이 항상 우선합니다.
+그래서 이 빌드는 **화면 해상도(1080p)를 유지하면서 프레임을 최대한 끌어올리도록** **기본값**만 바꿉니다. 직접 고른 설정이 항상 우선합니다.
 
 | 설정 | 원본 기본값 | Z Flip5 기본값 | 이유 |
 |---|---|---|---|
-| 게임 해상도 | Phone 1080p | **Phone 540p** | 1080p의 1/4 픽셀입니다. GPU 병목 게임에서 효과가 가장 크고 렌더 타깃 메모리도 줄어듭니다. 화질이 아쉬우면 설정 › Game resolution에서 720p로 |
+| 게임 해상도 | Phone 1080p | **Phone 1080p (고정)** | Z Flip5 화면의 세로 1080줄과 같아 화면이 보여 줄 수 있는 가장 선명한 해상도입니다. 1440p 이상은 화면이 표시하지 못하는 픽셀까지 그려 프레임만 깎습니다. 동적 해상도를 지원하는 게임은 무거운 장면에서만 잠시 낮췄다가(기본 40–100%) 다시 1080p로 돌아옵니다 |
 | GPU 클럭 유지 (Keep GPU clock up) | 꺼짐 | **켜짐** | Turnip에서는 GPU를 최고 클럭(719 MHz)으로 고정합니다. 메뉴·로딩 뒤에 클럭이 낮게 머물러 20 fps에 갇히는 현상을 막습니다. 대신 더 뜨거워집니다 |
 | 프레임 생성 (Frame generation) | 꺼짐 | **켜짐, 목표 120 fps** (Lossless.dll을 넣었을 때만) | 게임 프레임 사이에 프레임을 만들어 30/60 fps 게임을 화면에 최대 120 fps로 보여 줍니다. 입력 지연이 조금 늘고 UI가 약간 일렁일 수 있습니다 |
 | GPU 드라이버 | System (퀄컴) | **설치된 Turnip 중 가장 최근 것** | 설정 › GPU 드라이버를 한 번도 바꾸지 않은 경우만 적용. System을 직접 고르면 System 유지 |
@@ -96,7 +96,7 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 
 ## Changes in this fork (English)
 
-- `DeviceTune.java`: defaults for the Z Flip5, chosen for the highest frame rate (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 540p Game resolution, the newest installed Turnip as the default GPU driver, Keep GPU clock up on (the KGSL floor at the highest clock with Turnip), frame generation on with a 120 fps target once the player's Lossless.dll is in the app, RAM saver on with 8 GB or less, and `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. The thermal cap keeps the host's default (severe). Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
+- `DeviceTune.java`: defaults for the Z Flip5, chosen for the highest frame rate at the panel's full resolution (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 1080p Game resolution (the panel's 1080 lines), the newest installed Turnip as the default GPU driver, Keep GPU clock up on (the KGSL floor at the highest clock with Turnip), frame generation on with a 120 fps target once the player's Lossless.dll is in the app, RAM saver on with 8 GB or less, and `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. The thermal cap keeps the host's default (severe). Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
 - Host: `dm_thermal_now()` on Android (`vka_perf.c`, AThermal status mapped onto iOS's scale by `DM_THERMAL_CAP_AT`), so the existing thermal cap (`hle_nvn.c` `thermal_capped`, 30 fps until the phone has been cool for 30 s) works on Android (30 fps from the severe status by default, `DM_THERMAL_CAP_AT`). The frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (`hle_fpslock.c` `limit_thermal`).
 - Manifest: `android.game_mode_config` refuses the system's downscaling and frame rate override, and `GameLoad.java` reports the loading state (`GameManager.setGameState`) until the first frame.
 - Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).

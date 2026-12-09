@@ -180,12 +180,32 @@ void vka_perf_frame(double period_s) {
 // panel's refresh show whether the panel runs below the game's rate (vka_present.c frame_rate, DM_VK_FRAME_RATE_HOLD)
 void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns); uint64_t vka_worker_sub_cpu(void); void mtl_stats(uint64_t *passes, uint64_t *draws);
 const char *vka_floor_state(int *pct, int *res); void vka_present_rates(int *fps, double *hz);
+// The thermal manager (libandroid, API 30), looked up once for the pace line and dm_thermal_now below, which run on different threads (pthread_once)
+static pthread_once_t g_th_once = PTHREAD_ONCE_INIT; static void *g_th_mgr; static int (*g_th_st)(void *); static float (*g_th_hr)(void *, int);
+static void thermal_init(void) {
+    void *h = dlopen("libandroid.so", RTLD_NOW); void *(*acq)(void) = h ? (void *(*)(void))dlsym(h, "AThermal_acquireManager") : NULL;
+    if (acq) { g_th_st = (int (*)(void *))dlsym(h, "AThermal_getCurrentThermalStatus"); g_th_hr = (float (*)(void *, int))dlsym(h, "AThermal_getThermalHeadroom"); g_th_mgr = acq(); }
+}
+static int thermal_status(void) { pthread_once(&g_th_once, thermal_init); return g_th_mgr && g_th_st ? g_th_st(g_th_mgr) : -1; }   // 0 none ... 6 shutdown, -1: not available
 static int pace_thermal(float *headroom) {   // the thermal status (-1: not available) and the headroom (NaN when the platform has none)
-    static int looked; static void *mgr; static int (*st)(void *); static float (*hr)(void *, int);
-    if (!looked) { looked = 1; void *h = dlopen("libandroid.so", RTLD_NOW); void *(*acq)(void) = h ? (void *(*)(void))dlsym(h, "AThermal_acquireManager") : NULL;
-                   if (acq) { mgr = acq(); st = (int (*)(void *))dlsym(h, "AThermal_getCurrentThermalStatus"); hr = (float (*)(void *, int))dlsym(h, "AThermal_getThermalHeadroom"); } }
-    *headroom = mgr && hr ? hr(mgr, 0) : __builtin_nanf("");
-    return mgr && st ? st(mgr) : -1;
+    pthread_once(&g_th_once, thermal_init);
+    *headroom = g_th_mgr && g_th_hr ? g_th_hr(g_th_mgr, 0) : __builtin_nanf("");
+    return thermal_status();
+}
+// The thermal state hle_nvn.c's thermal cap reads (dm_thermal_now: the weak one there answers -1, as on the Mac), on iOS's scale: 0 nominal, 1 fair, 2 serious, 3 critical.
+// Android's status (AThermal_getCurrentThermalStatus: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown) maps to it with DM_THERMAL_CAP_AT
+// (Android status, live, default 3 = severe): that status and the next are serious and critical, so the frame step holds 30 fps from there (hle_nvn.c thermal_capped, and
+// the frame limiter of a game whose speed follows its frame rate, hle_fpslock.c); any status above none and below it is fair (the frame step's probes wait, as on iOS), none
+// is nominal. Only the status is read: the headroom forecast has a rate limit (more than one call a second answers NaN) that the pace line and the launcher already spend.
+// Why: a phone in a small body (the Galaxy Z Flip5: Snapdragon 8 Gen 2 in a flip phone) reaches its skin limit within minutes of a heavy game, where the system cuts the
+// clocks and the frame rate wanders far below the game's (20-40 fps instead of 60). A steady 30 fps from there paces evenly and lets the phone cool; the cap lifts after 30 s
+// below the status (THERMAL_CALM_NS). DM_THERMAL_CAP=0 turns the cap off
+int dm_thermal_now(void) {
+    int st = thermal_status();
+    if (st < 0) return -1;
+    int at = VKA_ENV("DM_THERMAL_CAP_AT", 3);
+    if (at < 1) at = 1; else if (at > 6) at = 6;
+    return st > at ? 3 : st == at ? 2 : st > 0 ? 1 : 0;
 }
 static void pace_cpu(char *b, size_t n) {   // "now/cap" MHz of each cpufreq policy
     size_t o = 0; b[0] = 0;

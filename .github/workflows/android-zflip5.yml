@@ -1,0 +1,134 @@
+# Builds the Galaxy Z Flip5 test app (ZFLIP5.md): dev.nxnative.android.zflip5 with the on-device packer, on GitHub's Linux image.
+# The stage (android/ondevice/build.sh: CPython 3.14, Capstone, lz4, the NativeAOT translator, SPIRV-Tools) needs Zsh, the .NET 10 SDK and the Linux Android NDK
+# (android/README.md, Building); the APK needs JDK 17, the SDK's NDK 28.2.13676358 and CMake 3.22.1 (android/app/build.gradle).
+# The APK is signed with a debug key. Set the repository secret NX_DEBUG_KEYSTORE (base64 of a debug.keystore: alias androiddebugkey, passwords android) so each
+# build installs over the last one; without it every run makes a new key, and the phone refuses the update until the app is uninstalled (its packs and saves go with it).
+# Every game of nxGames takes about an hour (one host per game, android/app/src/main/cpp/CMakeLists.txt); the games input builds a smaller APK.
+name: Build Z Flip5 APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: 'Title IDs, comma-separated (empty: every game of nxGames in android/app/gradle.properties)'
+        required: false
+        default: ''
+  push:
+    branches: [main, 'claude/**']
+    tags: ['zflip5-v*']
+    paths:
+      - 'android/**'
+      - 'dm/**'
+      - 'scripts/**'
+      - 'docs/env_switches.tsv'
+      - 'docs/advanced_settings.tsv'
+      - 'ZFLIP5.md'
+      - '.github/workflows/android-zflip5.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-zflip5-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NDK_VERSION: 28.2.13676358
+  CMAKE_VERSION: 3.22.1
+
+# Actions are pinned to commit SHAs (the tag in the comment), as in tests.yml. JDK 17 and the Android SDK are the image's own; .NET 10 comes from Microsoft's install script.
+jobs:
+  apk:
+    name: Z Flip5 APK (Turnip defaults)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Free disk space (one host per game, about 10 GB of objects and libraries for every game)
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h / | tail -1
+      - name: Toolchains (Zsh, fontTools, .NET 10, NDK, CMake, JDK 17)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh > /dev/null
+          python -m pip install -q fonttools   # dm/tools/make_ext_font.py: the button-icon font (build.gradle nxExtFont)
+          curl -sSfL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet" > /dev/null
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+          echo "$HOME/.dotnet" >> "$GITHUB_PATH"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Debug signing key (secret NX_DEBUG_KEYSTORE, if set)
+        env:
+          NX_DEBUG_KEYSTORE: ${{ secrets.NX_DEBUG_KEYSTORE }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$NX_DEBUG_KEYSTORE" ]; then
+            printf '%s' "$NX_DEBUG_KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "signing with the repository's debug key"
+          else
+            echo "::warning::no NX_DEBUG_KEYSTORE secret: this APK has a new debug key and will not install over an earlier build (ZFLIP5.md, Build)"
+          fi
+      - name: Online services' sources (scripts/fetch_online_deps.py)
+        run: python3 scripts/fetch_online_deps.py
+      - name: On-device packer stage (android/ondevice/build.sh)
+        run: |
+          zsh android/ondevice/build.sh "$RUNNER_TEMP/work" || { tail -40 "$RUNNER_TEMP"/work/*.log 2>/dev/null; exit 1; }
+      - name: APK (-PnxApp=zflip5)
+        env:
+          GAMES: ${{ inputs.games }}
+        run: |
+          cd android/app
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          args=(--no-daemon "-PnxPackStage=$RUNNER_TEMP/work/stage" -PnxApp=zflip5 -PnxDevice=zflip5)
+          if [ -n "$GAMES" ]; then
+            [[ "$GAMES" =~ ^[0-9A-Fa-f]{16}(,[0-9A-Fa-f]{16})*$ ]] || { echo "::error::games: title IDs, comma-separated"; exit 1; }
+            args+=("-PnxGames=$GAMES")
+          fi
+          ./gradlew "${args[@]}" apk
+          ls -la out/
+          sha256sum out/nxnative-android-zflip5.apk | tee out/nxnative-android-zflip5.apk.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nxnative-android-zflip5
+          path: |
+            android/app/out/nxnative-android-zflip5.apk
+            android/app/out/nxnative-android-zflip5.apk.sha256
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: logs-android-zflip5
+          path: |
+            ${{ runner.temp }}/work/*.log
+            ${{ runner.temp }}/work/build/*.log
+          retention-days: 7
+
+  release:
+    name: Release (tags zflip5-v*)
+    needs: apk
+    if: startsWith(github.ref, 'refs/tags/zflip5-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n nxnative-android-zflip5
+          gh release create "$TAG" nxnative-android-zflip5.apk nxnative-android-zflip5.apk.sha256 --repo "$GITHUB_REPOSITORY" \
+            --title "Banana Native Z Flip5 $TAG" --notes "Galaxy Z Flip5 test app (dev.nxnative.android.zflip5), Mesa Turnip defaults: ZFLIP5.md" --prerelease

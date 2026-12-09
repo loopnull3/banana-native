@@ -69,9 +69,17 @@ final class GpuDriver {
         return out;
     }
 
-    /** The picked driver, null = the system's (also when the picked one was removed) */
+    /** The picked driver, null = the system's (also when the picked one was removed). Never picked (no "gpu_driver" at all; System stores ""): with the Z Flip5 tuning the
+     *  newest installed Mesa driver (Turnip, DeviceTune.driver), else the system's */
     static Info selected(Context c) {
         String s = Prefs.of(c).getString("gpu_driver", "");
+        if (s.isEmpty() && !Prefs.of(c).contains("gpu_driver") && Prefs.tuned(c)) {
+            List<Info> l = installed(c);
+            boolean[] mesa = new boolean[l.size()]; long[] at = new long[l.size()];
+            for (int k = 0; k < l.size(); k++) { mesa[k] = isMesa(l.get(k)); at[k] = l.get(k).dir.lastModified(); }
+            int k = DeviceTune.driver(true, mesa, at);
+            return k < 0 ? null : l.get(k);
+        }
         if (s.isEmpty()) return null;
         for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
         return null;

@@ -1,0 +1,97 @@
+# Banana Native for the Galaxy Z Flip5
+
+This fork of [Banana Native](README.md) is tuned for the **Samsung Galaxy Z Flip5** (SM-F731\*) running Mesa **Turnip**.
+Upstream source: `https://git.eden-emu.dev/Wick3dPhant0m/BananaNative`, branch `android`, commit `149f72c6`.
+
+> 한국어 안내가 먼저 나오고, 영어 요약이 아래에 있습니다.
+
+## 무엇이 다른가
+
+Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12–16 GB)과 다릅니다.
+
+| 항목 | Z Flip5 | 문제 |
+|---|---|---|
+| GPU | Adreno 740 @ 719 MHz | Adreno 840의 약 절반 |
+| RAM | 8 GB (안드로이드 표시 약 7.3 GiB) | 원본 README는 12 GB 이상을 요구; 메모리 부족 시 안드로이드가 게임을 강제 종료 |
+| 발열 | 작은 폴더블 바디 | 무거운 게임에서 몇 분 안에 스로틀링, 프레임이 20–40 fps 사이를 오르내림 |
+| 화면 | 6.7" 2640x1080 120 Hz | 1080p 렌더링은 GPU 부담이 큼 |
+
+그래서 이 빌드는 **기본값**만 바꿉니다. 직접 고른 설정이 항상 우선합니다.
+
+| 설정 | 원본 기본값 | Z Flip5 기본값 | 이유 |
+|---|---|---|---|
+| 게임 해상도 | Phone 1080p | **Phone 720p** | 픽셀 수가 절반 이하이고, GPU 병목 게임에서 효과가 가장 크며, 렌더 타깃 메모리도 줄어듭니다 |
+| GPU 드라이버 | System (퀄컴) | **설치된 Turnip 중 가장 최근 것** | 설정 › GPU 드라이버를 한 번도 바꾸지 않은 경우만 적용. System을 직접 고르면 System 유지 |
+| RAM 세이버 | 꺼짐 | **켜짐 (RAM 8 GB 이하)** | 텍스처 풀을 압축 RAM 대신 저장소 파일에 둬서 메모리 부족 종료를 막습니다. 저장 공간이 몇 GB 필요 |
+| 발열 캡 | (안드로이드에서는 없음) | **thermal status "moderate"부터 30 fps 고정** | 스로틀링으로 프레임이 흔들리기 전에 일정한 30 fps로 고정하고 폰을 식힙니다. 30초 동안 식으면 원래대로 복귀 |
+| 텍스처 캐시 | 60프레임마다 한도 측정 | **매초 측정, 메모리 부족 중에는 한도를 올리지 않음** (8 GB 이하) | 큰 장면 전환 때 메모리 급증으로 종료되는 것을 막습니다 |
+| 시스템 게임 개입 | 허용 | **다운스케일·FPS 강제 끔** | 해상도와 프레임은 앱이 직접 관리합니다 (모든 기기) |
+| 로딩 힌트 | 없음 | **첫 프레임까지 "loading" 상태** | 안드로이드가 로딩 중 CPU 클럭을 올릴 수 있습니다 (모든 기기) |
+
+우선순위는 다음과 같습니다: 게임별 설정 → 이 폰용 추천값(게임 프로필) → 설정 화면 → **Z Flip5 기본값** → 원본 기본값. `env.txt`와 게임별 Extra environment 줄도 항상 우선합니다.
+
+### 발열 캡은 언제 동작하나
+
+- 프레임 스텝이 있는 게임(호스트가 vsync 단위로 진행을 제어하는 게임)과, 측정한 프레임레이트에 맞춰 게임 속도가 따라가는 게임(`fps_decouple`)에서만 30 fps로 잡습니다. 프레임 수로 시간을 세는 게임은 느려지기 때문에 건드리지 않습니다.
+- 로그 줄: `[nvn] thermal state 2: the frame step ... holds 30 fps` 그리고 `main: frame limit ... held at 30 fps while the phone is hot`.
+- 끄기: `env.txt` 또는 게임의 Extra environment에 `DM_THERMAL_CAP=0`.
+- 시점 바꾸기: `DM_THERMAL_CAP_AT=3` (severe, 원본 기본값), `=1` (light, 더 일찍).
+
+## 설치
+
+1. GitHub Actions의 **Build Z Flip5 APK** 워크플로가 만든 `nxnative-android-zflip5.apk`를 받습니다 (Actions → 실행 기록 → Artifacts, 또는 태그를 붙였다면 Releases).
+2. 앱 이름은 **Banana Native zflip5**, 패키지는 `dev.nxnative.android.zflip5`입니다. 공식 앱과 **따로 설치**되므로 공식 앱의 세이브는 건드리지 않습니다. 이 앱의 파일은 `/sdcard/Android/data/dev.nxnative.android.zflip5/files/`에 있습니다.
+3. 처음 실행하면 **모든 파일 접근** 권한을 허용합니다.
+4. 디버그 키로 서명된 빌드입니다. 설치할 때 "알 수 없는 앱" 설치 허용이 필요합니다.
+
+### Turnip 드라이버 설치
+
+설정 › **GPU driver** › **Install…** › **Download…**를 누른 뒤 Adreno 7xx(a7xx)용 Turnip을 고릅니다.
+
+- **Mr. Purple Turnip** (`MrPurple666/purple-turnip`): 프로젝트 기록상 Adreno 740 핸드헬드(AYN Thor, Odin 2)에서 잘 돌았던 T30 계열입니다.
+- **KIMCHI Turnip** (`K11MCH1/AdrenoToolsDrivers`) 또는 **whitebelyash Turnip CI**도 됩니다.
+- 설치가 끝나면 이 빌드는 설정을 건드리지 않아도 가장 최근에 설치한 Turnip을 기본으로 씁니다. 실행 로그의 `[vk] driver: ... driver ID 18` 줄로 확인할 수 있습니다 (18 = MESA_TURNIP).
+- Adreno 740에서 UBWC 힌트를 시스템 드라이버와 맞추는 처리는 원본에 이미 있습니다 (`DM_VK_TU_UBWC_HINT`).
+
+## One UI 권장 설정
+
+- **화면 모션 부드러움 → 적응형** (120 Hz): 앱이 게임 프레임레이트에 맞춰 창의 프레임레이트를 요청합니다.
+- **RAM Plus 켜기** (설정 › 디바이스 케어 › 메모리): 8 GB 폰에서 메모리 여유를 늘려 강제 종료를 줄입니다.
+- **절전 모드 끄기**, 그리고 게임 중에는 다른 무거운 앱을 닫기.
+- **케이스 벗기기, 쿨러 사용**: 플립 바디는 열이 빨리 찹니다. 발열 캡이 걸리는 시점을 크게 늦춥니다.
+- 첫 실행이나 드라이버를 바꾼 직후에는 셰이더/파이프라인 캐시가 쌓일 때까지 끊김이 있습니다. 두 번째 실행부터 부드러워집니다.
+
+## 현실적인 기대치
+
+- **Switch 2 타이틀**(타이틀 ID가 `04`로 시작)은 원본 기준으로도 RAM 12 GB(마리오 카트 월드는 16 GB)가 필요합니다. 8 GB에서는 RAM 세이버를 켜도 안드로이드가 종료시킬 수 있습니다. 종료되면 게임 설정에서 **RAM saver: Strong**을 켜 보세요.
+- **Switch 1 타이틀**(`01`로 시작하는 실험용 프로필)은 메모리 요구량이 작아 Z Flip5에 더 잘 맞습니다.
+- 이 튜닝은 실제 Z Flip5에서 프레임을 측정한 결과가 아닙니다. 하드웨어 사양과 프로젝트의 Adreno 740 측정 기록을 바탕으로 정한 기본값입니다. 오버레이(FPS, 온도, RAM)를 켜고 직접 확인하고, 필요하면 설정에서 바꾸세요.
+
+## 직접 빌드
+
+GitHub Actions: `.github/workflows/android-zflip5.yml` (push 또는 Actions › **Build Z Flip5 APK** › Run workflow). 게임 목록은 실행할 때 `games` 입력(타이틀 ID, 쉼표 구분)으로 줄일 수 있습니다. 전체 게임 빌드는 약 1시간 걸립니다. `zflip5-v1` 같은 태그를 push하면 Releases에 APK가 올라갑니다.
+
+서명 키: 저장소 Secret `NX_DEBUG_KEYSTORE`에 debug.keystore의 base64를 넣어 두면 빌드마다 같은 키로 서명되어 이전 버전 위에 업데이트 설치가 됩니다. 없으면 실행마다 새 키가 만들어지고, 업데이트하려면 앱을 지워야 합니다(팩과 세이브도 함께 지워지므로 먼저 백업하세요).
+
+```sh
+keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+base64 -w0 debug.keystore   # 이 출력을 Settings › Secrets and variables › Actions › NX_DEBUG_KEYSTORE에
+```
+
+로컬 (Linux, NDK 28.2.13676358, .NET 10 SDK, zsh):
+
+```sh
+python3 scripts/fetch_online_deps.py
+ANDROID_NDK_HOME=<ndk> android/ondevice/build.sh <work dir>
+cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   # → out/nxnative-android-zflip5.apk
+```
+
+`-PnxDevice=`(빈 값)로 빌드하면 원본 기본값이 되고, 이 경우에도 실제 Z Flip5에서는 튜닝이 켜집니다.
+
+## Changes in this fork (English)
+
+- `DeviceTune.java`: defaults for the Z Flip5 (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 720p Game resolution, the newest installed Turnip as the default GPU driver, RAM saver on with 8 GB or less, and the host switches `DM_THERMAL_CAP_AT=2`, plus `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
+- Host: `dm_thermal_now()` on Android (`vka_perf.c`, AThermal status mapped onto iOS's scale by `DM_THERMAL_CAP_AT`), so the existing thermal cap (`hle_nvn.c` `thermal_capped`, 30 fps until the phone has been cool for 30 s) works on Android. The frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (`hle_fpslock.c` `limit_thermal`).
+- Manifest: `android.game_mode_config` refuses the system's downscaling and frame rate override, and `GameLoad.java` reports the loading state (`GameManager.setGameState`) until the first frame.
+- Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).
+- None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

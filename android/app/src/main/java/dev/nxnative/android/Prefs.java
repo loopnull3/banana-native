@@ -134,7 +134,7 @@ final class Prefs {
         int i = java.util.Arrays.asList(WINDOWS).indexOf(v);
         return i < 0 ? v : (shortName ? WINDOW_SHORT : WINDOW_NAMES)[i];
     }
-    static String window(Context c) { return of(c).getString("window", WINDOW_DEFAULT); }
+    static String window(Context c) { return of(c).getString("window", DeviceTune.window(tuned(c), WINDOW_DEFAULT)); }   // the Z Flip5 tuning's default: Phone 720p (DeviceTune)
     static void window(Context c, String v) { of(c).edit().putString("window", v).commit(); }
 
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value
@@ -479,7 +479,7 @@ final class Prefs {
     static String defaultWindow(Context c, String titleId) {
         if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
-        return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOW_DEFAULT;
+        return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : window(c);   // window(c): Phone 1080p, or the Z Flip5 tuning's 720p (DeviceTune)
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }
@@ -542,6 +542,16 @@ final class Prefs {
         am.getMemoryInfo(m);
         return m.totalMem <= (12L << 30);
     }
+    /** MemTotal in bytes (ActivityManager.MemoryInfo.totalMem), 0 when unknown */
+    static long memTotal(Context c) {
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) return 0;
+        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(m);
+        return m.totalMem;
+    }
+    /** Whether the Galaxy Z Flip5 tuning applies (DeviceTune): an APK built with -PnxDevice=zflip5, or a Z Flip5 */
+    static boolean tuned(Context c) { return DeviceTune.on(BuildConfig.NX_DEVICE, android.os.Build.MODEL); }
 
     /**
      * The frame rate cap (the in-game panel): -1 = not set (the game profile's fps_target), 0 = the game's own, else 15, 20, 30 or 60. DM_FPS_TARGET for the host at
@@ -644,7 +654,9 @@ final class Prefs {
      * file-backed for every game by default; this adds the texture kind), so the game's large write-once texture pools live in a file in the app's cache folder instead of anonymous memory: clean file pages the kernel drops instead of compressing them into
      * zram. For phones short of RAM with free storage; it writes the pools' data to storage at each area load. Lines in env.txt or the game's own lines win
      */
-    static boolean ramSaver(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver", titleId), false); }
+    static boolean ramSaver(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver", titleId), ramSaverDefault(c)); }
+    /** RAM saver for a game the player did not set: off, but on with the Z Flip5 tuning on a phone of 8 GB or less (DeviceTune.ramSaver) */
+    static boolean ramSaverDefault(Context c) { return tuned(c) && DeviceTune.ramSaver(true, memTotal(c)); }
     static void ramSaver(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("ram_saver", titleId), on).commit(); }
     /** RAM saver Strong (a second switch beside RAM saver; the stored "ram_saver" stays a boolean, so old true = level 1): off 0, saver 1, strong 2. Strong includes the saver */
     static boolean ramSaverStrong(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver_strong", titleId), false); }

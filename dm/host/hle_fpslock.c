@@ -815,6 +815,17 @@ static int fps_limit_start(void) {
     return atomic_load(&g_fps_limit);
 }
 static int limit_raw(void) { int l = atomic_load(&g_fps_limit); if (l < 0) l = fps_limit_start(); return l > 0 ? l : 0; }
+// The thermal cap (hle_nvn.c thermal_capped: on Android the status DM_THERMAL_CAP_AT, severe by default, and above, vka_perf.c dm_thermal_now) holds a game whose speed
+// follows its measured frame rate (nxhost_fps_decoupled) at 30 fps or its own lower limit, as it holds a frame step: such a game runs at full speed at any rate, so a
+// steady 30 paces evenly where the phone's throttled clocks would leave the rate wandering, and lets it cool. A game that counts frames keeps its limit (a lower one would
+// run it slow). Graphics unit tests have no hle_nvn.c: never capped there
+__attribute__((weak)) int dm_thermal_capped(void) { return 0; }
+int nxhost_fps_decoupled(void);
+static int limit_thermal(int l) {
+    if (!PLAT_ANDROID || (l && l <= 30) || !nxhost_fps_decoupled() || !dm_thermal_capped()) return l;
+    static _Atomic int said; if (!atomic_exchange(&said, 1)) LOG("main: frame limit %d fps held at 30 fps while the phone is hot (thermal cap; DM_THERMAL_CAP=0 turns it off)", l);
+    return 30;
+}
 // A game with a frame step (the rewriter's stubs, a state page: loader.c) steps its game time by the vsyncs the host hands it each frame (hle_nvn.c fstep_tick). The limiter
 // alone held such a game's frames to the limit while the game went on stepping by its own interval: Ocarina of Time (0400486024DEC000) kept interval 1 (1/60 s a frame) at
 // the profile's 30 fps limit and ran at half speed, and at 25 fps uncapped at 0.4. So for such a game the limit is the frame step's cap, in whole vsyncs: 60, 30 or 20 fps
@@ -847,7 +858,7 @@ void dm_fps_step_fold(void) {
         }
     }
 }
-int nxhost_fps_limit_get(void) { int s = dm_fps_limit_step(); return s ? s : limit_raw(); }   // the rate the limit holds (0: none; a frame-step game's whole-vsync rate); probe.c aims the dynamic resolution at it, frame generation fits its frames to it
+int nxhost_fps_limit_get(void) { int s = dm_fps_limit_step(); return s ? s : limit_thermal(limit_raw()); }   // the rate the limit holds (0: none; a frame-step game's whole-vsync rate); probe.c aims the dynamic resolution at it, frame generation fits its frames to it
 // The active pre-frame-generation cap (0 = uncapped): the lower positive rate of the host frame limiter and an active engine cap
 int dm_fps_cap_get(void) {
     int l = nxhost_fps_limit_get();
@@ -865,6 +876,7 @@ static void fps_limit_wait(void) {
     int lim = limit_raw();
     static uint64_t next;
     if (!lim || dm_fps_limit_step()) { next = 0; return; }   // none, or the frame step holds it (dm_fps_limit_step)
+    lim = limit_thermal(lim);   // 30 while the thermal cap holds a game whose speed follows its frame rate
     uint64_t now = plat_abs_time(), period = 1000000000ull / (uint64_t)lim;   // the platform's monotonic clock and sleep (plat.h): clock_nanosleep is Linux only
     if (next > now && next - now <= period) { plat_wait_until(next); now = next; }
     next = (next > now || (next && now - next < period / 2) ? next : now) + period;   // keep the phase through small lateness, restart after a long frame

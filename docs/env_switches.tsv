@@ -503,7 +503,8 @@ DM_TEST_SWKBD_LAG_MS	diagnostic	`=<ms>` sleeps that long between the keyboard ha
 DM_TEST_TRANSFORM_FEEDBACK	test	Path to the native t_transform_feedback executable used by the Python feedback tests
 DM_TEST_UP_LEAK	diagnostic	`=1` keeps the old upload staging block instead of retiring it, as before the fix, to measure the leak
 DM_TEST_UP_LOST	diagnostic	`=<batch index>` treats that batch of uploads as dropped, to exercise the re-upload path
-DM_THERMAL_CAP	switch	`0` turns off the thermal cap, which holds the frame step at 30 fps while iOS reports a serious or critical thermal state (on by default)
+DM_THERMAL_CAP	switch	`0` turns off the thermal cap, which holds the frame step at 30 fps while iOS reports a serious or critical thermal state, or Android a thermal status of `DM_THERMAL_CAP_AT` or above (on by default; on Android also the frame limiter of a game whose speed follows its frame rate, `hle_fpslock.c` `limit_thermal`)
+DM_THERMAL_CAP_AT	switch	`=<status>` (Android, live, default 3 = severe; 1 light .. 6 shutdown) the Android thermal status (`AThermal_getCurrentThermalStatus`) from which the thermal cap holds 30 fps (`vka_perf.c` `dm_thermal_now`); it lifts after 30 s below it. The Z Flip5 tuning (`DeviceTune.java`) passes `2` (moderate)
 DM_THR	diagnostic	`=1` logs each SVC (except `SleepThread`) with its first four arguments, and each `CreateThread` with entry, stack, priority and core
 DM_THRCPU	diagnostic	`=<tsv path>[,<seconds>]` writes each thread's CPU time (100% = one core) and the total every interval (default 10 s); on iOS a relative path is under `Documents`
 DM_TIME	player	`=<YYYY-MM-DDTHH:MM[:SS]>` (Android, System › Time of day) the clock the next game start hands the game: the user clock starts there and advances with the run; `DM_FIXED_TIME` wins

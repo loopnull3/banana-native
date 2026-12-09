@@ -2598,7 +2598,7 @@ static double pres_expect_ms(uint64_t n) {   // the interval between presents n 
 __attribute__((weak)) double dm_brightness_now(void) { return -1; }
 __attribute__((weak)) void dm_perf_present(double iv_ms) { (void)iv_ms; }   // Default (unit tests); strong definition in the host's diag.c: always-on performance record perf.txt
 uint64_t dm_nvn_sub_cpu_ns(void) { return atomic_load(&g_cum_sub_cpu_ns); }   // Cumulative CPU nanoseconds of submit (excluding present)
-__attribute__((weak)) int dm_thermal_now(void) { return -1; }   // Default (Mac); overridden by iOS front_ios.m   // default (Mac); the strong definition in the iOS front end front_ios.m overrides it
+__attribute__((weak)) int dm_thermal_now(void) { return -1; }   // default (Mac); the strong definitions in the iOS front end (front_ios.m) and the Android replay (vka_perf.c: AThermal mapped to iOS's scale) override it
 __attribute__((weak)) int dm_low_power_now(void) { return 0; }   // Low Power Mode (iOS front_ios.m); off on the Mac
 // Per-frame ring for the long-frame log (GPU time only arrives 8 frames late, so store first and judge later)
 #define LFN 16
@@ -2832,9 +2832,11 @@ __attribute__((weak)) void dm_ue_dynres_tick(void) {}   // hle_uecvar.c: the flo
 __attribute__((weak)) void dm_ue_lod_tick(void) {}   // hle_uecvar.c: Unreal's static mesh LOD distance scale (profile ue_lod_scale)
 __attribute__((weak)) void dm_ue_set_tick(void) {}   // hle_uecvar.c: the profile's ue_set rows (Unreal console variables held at a value)
 __attribute__((weak)) int dm_movie_hz(void) { return 0; }   // hle_movie.c: the picture rate of the movie playing, 0 when none; graphics unit tests have no movie decoder
-// Thermal cap (iOS): while the device is thermally serious or worse (NSProcessInfo thermalState >= 2) the frame step holds 30 fps, and it goes back to the cap after the device
-// has been fair or better for THERMAL_CALM_NS, so it does not flap. At "serious" iOS caps the GPU clock to about a third: Breath of the Wild's vistas (about 3,000 G-buffer draws)
-// then took 17-26 ms a frame and dropped a frame in most windows; a steady 30 instead also lets the device cool. DM_THERMAL_CAP=0 turns it off; the Mac reports no thermal state
+// Thermal cap (iOS, Android): while the device is thermally serious or worse (NSProcessInfo thermalState >= 2; on Android the status DM_THERMAL_CAP_AT, severe by default, and
+// above: vka_perf.c dm_thermal_now) the frame step holds 30 fps, and it goes back to the cap after the device has been fair or better for THERMAL_CALM_NS, so it does not flap.
+// At "serious" iOS caps the GPU clock to about a third: Breath of the Wild's vistas (about 3,000 G-buffer draws) then took 17-26 ms a frame and dropped a frame in most windows;
+// a steady 30 instead also lets the device cool. On Android the frame limiter of a game whose speed follows its frame rate holds 30 too (hle_fpslock.c dm_thermal_capped).
+// DM_THERMAL_CAP=0 turns it off; the Mac reports no thermal state
 #define THERMAL_CALM_NS 30000000000ull
 static int thermal_capped(void) {
     // Acquire, present and the display-link configuration can ask on different
@@ -2849,7 +2851,7 @@ static int thermal_capped(void) {
         if (now - last >= 1000000000ull) {   // the thermal state is read once a second
             last = now;
             int th = dm_thermal_now();
-            if (th >= 2) { calm_since = 0; if (!capped) { capped = 1; LOG("[nvn] thermal state %d: the frame step holds 30 fps until the device is fair again for %llu s (DM_THERMAL_CAP=0 turns this off)", th, THERMAL_CALM_NS / 1000000000ull); } }
+            if (th >= 2) { calm_since = 0; if (!capped) { capped = 1; LOG("[nvn] thermal state %d: the frame step (and on Android the frame limiter of a game whose speed follows its frame rate) holds 30 fps until the device is fair again for %llu s (DM_THERMAL_CAP=0 turns this off)", th, THERMAL_CALM_NS / 1000000000ull); } }
             else if (capped) { if (!calm_since) calm_since = now; else if (now - calm_since >= THERMAL_CALM_NS) { capped = 0; LOG("[nvn] thermal state %d for %llu s: back to the frame rate cap", th, THERMAL_CALM_NS / 1000000000ull); } }
         }
     }
@@ -2857,6 +2859,7 @@ static int thermal_capped(void) {
     pthread_mutex_unlock(&mu);
     return result;
 }
+int dm_thermal_capped(void) { return thermal_capped(); }   // hle_fpslock.c: the frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (Android)
 __attribute__((weak)) int dm_fps_limit_step(void) { return 0; }   // hle_fpslock.c; graphics unit tests have no host
 static int fps_step_cap(void) {
     if (!dm_fps_state) return 0;

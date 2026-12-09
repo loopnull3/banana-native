@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's game mode (GameManager, API 33; AndroidManifest.xml android.game_mode_config): the launcher picks the game's resolution and frame rate itself (Game
+     resolution, Frame rate cap, the host's pacing), so the system's game interventions are refused: no downscaling of the game's surface and no frame rate override
+     (a forced rate would fight the host's present pacing and frame generation). The Z Flip5 fork's tuning: ZFLIP5.md -->
+<game-mode-config xmlns:android="http://schemas.android.com/apk/res/android"
+    android:allowGameDownscaling="false"
+    android:allowGameFpsOverride="false" />

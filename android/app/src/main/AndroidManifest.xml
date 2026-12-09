@@ -30,6 +30,8 @@
         android:supportsRtl="true"
         android:localeConfig="@xml/locales_config"
         android:hasFragileUserData="true">
+        <!-- Android's game mode: no system downscaling or frame rate override of the game (res/xml/game_mode_config.xml; the launcher sets both itself) -->
+        <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />
         <activity
             android:name=".MainActivity"
             android:theme="@style/Theme.Banana"

@@ -9,6 +9,10 @@ Banana Native runs Switch and Switch 2 games from your own dumps on Android phon
 game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system services it calls and translates its
 graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
 
+> [!TIP]
+> **This fork is tuned for the Samsung Galaxy Z Flip5 with Mesa Turnip**: Phone 720p, the installed Turnip as the default driver, RAM saver on 8 GB,
+> and a 30 fps thermal cap from the moderate thermal status. What it changes, how to build and install it: [ZFLIP5.md](ZFLIP5.md) (Korean, with an English summary).
+
 > [!NOTE]
 > Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. The project contains no Nintendo code,
 > firmware or keys and decrypts nothing: it reads only a dump of a game you own, made from your own console. Most of the

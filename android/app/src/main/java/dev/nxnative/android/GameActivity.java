@@ -693,6 +693,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private String settingsEnv(String id, File packDir, List<String> env) {
+        // The Galaxy Z Flip5 tuning's host defaults (DeviceTune.env: the thermal cap from the moderate status, and on 8 GB the texture cache's limit held under memory
+        // pressure and measured every second): first, so the settings below, env.txt and the game's own lines all come later and win
+        env.addAll(DeviceTune.env(Prefs.tuned(this), Prefs.memTotal(this)));
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
         Profile prof = Profile.of(id);
@@ -1195,6 +1198,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String[] args = {"nxhost", packDir.getPath()};
             int r = Native.start(args, env.toArray(new String[0]), AdvancedSettings.envEcho(this, KNOWN_SWITCHES, env, userFrom, userTo), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + Native.startError(r) + ")");
+            GameLoad.state(this, true);   // Android's game state: loading until the first frame (tail), which lets the system raise the clocks for the start's work
             AlbumExport.watch(this, album, bootName, id);   // pictures the game saves to the console album go to the gallery (Pictures/<app>/<game>)
             // Rumble (Game settings, Settings) once the host has its environment and the log (Native.start): its DM_RUMBLE / DM_RUMBLE_GAIN are read then, and the
             // setup lines reach the game's log. Pads registered before get their vibrator now
@@ -1231,6 +1235,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (getIntent().getStringExtra("note") != null) notice(getIntent().getStringExtra("note"));   // why the program before could not run (ProgramSwitch): the host's note
             Native.note("frame generation: " + (Lsfg.on(this, titleId()) ? "on" : "off") + (Lsfg.own(this, titleId()) ? " (this game's own setting)" : " (Settings' default)") + "; " + Lsfg.note);
             if (Prefs.ramSaverLevel(this, id) == 2) Native.note("RAM saver: Strong (DM_VK_RAM_SAVER=2); frame generation " + (Lsfg.on(this, titleId()) ? "on" : "off"));
+            String tune = DeviceTune.note(Prefs.tuned(this), BuildConfig.NX_DEVICE, Build.MODEL, Prefs.memTotal(this));   // the Galaxy Z Flip5 tuning (DeviceTune), when on
+            if (tune != null) Native.note(tune + "; RAM saver for this game " + (Prefs.ramSaver(this, id) ? "on" : "off"));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
             if (resNote != null) Native.note(resNote);
@@ -1633,7 +1639,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             r.seek(from);
             r.readFully(b);
             String text = new String(b, StandardCharsets.UTF_8);
-            if (text.contains("[nvn] frame ") || text.contains("[longframe]") || text.contains("window frame rate")) drawing = true;   // the host logs these once frames are presented
+            if (!drawing && (text.contains("[nvn] frame ") || text.contains("[longframe]") || text.contains("window frame rate"))) { drawing = true; GameLoad.state(this, false); }   // the host logs these once frames are presented: gameplay (GameLoad)
             if (text.contains("CRASH sig=") || text.contains("FATAL")) failed = true;
             overlay.setVisibility(logOverlayVisible() ? View.VISIBLE : View.GONE);
             String[] lines = text.split("\n");

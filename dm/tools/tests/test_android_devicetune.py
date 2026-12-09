@@ -1,5 +1,5 @@
 """The Samsung Galaxy Z Flip5 tuning (ZFLIP5.md; DeviceTune.java with android/app/src/jvmtest's DeviceTuneJvmTest): which phones and builds it applies to, its
-defaults (Phone 720p, Turnip, RAM saver on 8 GB, the host switches), and that the launcher, Gradle and the switch tables are wired to it. The JVM part is skipped
+defaults (Phone 540p, Turnip, Keep GPU clock up, frame generation at 120 fps, RAM saver on 8 GB, the host switches), and that the launcher, Gradle and the switch tables are wired to it. The JVM part is skipped
 without a JDK."""
 import re
 import shutil
@@ -45,7 +45,7 @@ class Tune(unittest.TestCase):
         self.assertEqual(self.java('on', '-', 'SM-S918B'), 'false')
 
     def test_window(self):
-        self.assertEqual(self.java('window', 'true', '1920x1080'), '1280x720')
+        self.assertEqual(self.java('window', 'true', '1920x1080'), '960x540')
         self.assertEqual(self.java('window', 'false', '1920x1080'), '1920x1080')
 
     def test_ram_saver(self):
@@ -54,9 +54,16 @@ class Tune(unittest.TestCase):
         self.assertEqual(self.java('ram', 'true', 0), 'false')         # unknown
         self.assertEqual(self.java('ram', 'false', FLIP5), 'false')
 
+    def test_frame_generation(self):
+        self.assertEqual(self.java('fg', 'true', 'true', 'false'), 'true')     # tuned, the player's Lossless.dll in the app
+        self.assertEqual(self.java('fg', 'true', 'false', 'false'), 'false')   # no DLL: nothing to turn on
+        self.assertEqual(self.java('fg', 'false', 'true', 'false'), 'false')   # upstream default
+        self.assertEqual(self.java('fgtarget', 'true', '0'), '120')
+        self.assertEqual(self.java('fgtarget', 'false', '0'), '0')
+
     def test_env(self):
-        self.assertEqual(self.java('env', 'true', FLIP5), 'DM_THERMAL_CAP_AT=2 DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000')
-        self.assertEqual(self.java('env', 'true', PHONE12), 'DM_THERMAL_CAP_AT=2')
+        self.assertEqual(self.java('env', 'true', FLIP5), 'DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000')   # the thermal cap keeps the host's default (severe)
+        self.assertEqual(self.java('env', 'true', PHONE12), '-')
         self.assertEqual(self.java('env', 'false', FLIP5), '-')
 
     def test_driver(self):
@@ -68,8 +75,11 @@ class Tune(unittest.TestCase):
     def test_note(self):
         n = self.java('note', 'true', 'zflip5', 'SM-F731N', FLIP5)
         self.assertTrue(n.startswith('[nxlaunch] device tune: Galaxy Z Flip5 (this build; model SM-F731N, MemTotal 7.3 GiB)'), n)
+        self.assertIn('Game resolution default 960x540', n)
+        self.assertIn('Keep GPU clock up default on, frame generation default on at 120 fps', n)
         self.assertIn('RAM saver default on (8 GB or less)', n)
-        self.assertIn('DM_THERMAL_CAP_AT=2 DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000', n)
+        self.assertIn('host defaults DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000', n)
+        self.assertIn('host defaults none', self.java('note', 'true', 'zflip5', 'SM-F731N', PHONE12))
         self.assertEqual(self.java('note', 'false', '-', 'SM-S918B', PHONE12), 'null')
 
 
@@ -97,6 +107,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('DeviceTune.on(BuildConfig.NX_DEVICE, android.os.Build.MODEL)', prefs)
         self.assertIn('DeviceTune.window(tuned(c), WINDOW_DEFAULT)', prefs)
         self.assertIn('ramSaverDefault(c)', prefs)
+        self.assertIn('Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU), tuned(c))', prefs, 'Keep GPU clock up: a recommendation, else the tuning')
+        lsfg = (SRC / 'Lsfg.java').read_text(encoding='utf-8')
+        self.assertIn('DeviceTune.frameGen(Prefs.tuned(c), privateCopy(c).isFile(), false)', lsfg)
+        self.assertIn('DeviceTune.frameGenTarget(Prefs.tuned(c), 0)', lsfg)
         self.assertIn('DeviceTune.driver(true, mesa, at)', (SRC / 'GpuDriver.java').read_text(encoding='utf-8'))
         game = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('env.addAll(DeviceTune.env(Prefs.tuned(this), Prefs.memTotal(this)));', game)

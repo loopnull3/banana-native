@@ -671,9 +671,10 @@ final class Prefs {
      * Off by default: the GPU stays at a higher clock in menus for every game, so the phone runs warmer (docs/reference/frame-rate.md "The GPU stays at a low clock after a menu").
      * On a host-DCVS Adreno with the KGSL floor (Turnip) it turns the floor on instead, which is the highest clock there and off by default, and the reports stay as they are:
      * with them as well the CPU side of a game near its period ran slower (vka_dev.c floor_def, vka_perf.c span_pct; frame-rate.md "A GPU clock floor that holds the
-     * highest clock in every game"). A profile can recommend it (game.tsv recommend keep_gpu=on, Recommend.KEEP_GPU)
+     * highest clock in every game"). A profile can recommend it (game.tsv recommend keep_gpu=on, Recommend.KEEP_GPU); with the Z Flip5 tuning it is on for a game
+     * the player did not set and no recommendation covers (DeviceTune: the highest frame rate before heat)
      */
-    static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU), false)); }
+    static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU), tuned(c))); }
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }

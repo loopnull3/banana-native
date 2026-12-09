@@ -18,7 +18,7 @@ class Wiring(unittest.TestCase):
     def test_lsfg_offers_and_uses_what_the_screen_shows(self):
         t = LSFG.read_text(encoding='utf-8')
         self.assertIn('PanelRates.clamp(num(c, "lsfg_mult", titleId, 2), multipliers(c))', t)   # the env and the in-game push take the held value (the game's own, else the default)
-        self.assertIn('PanelRates.clamp(num(c, "lsfg_target", titleId, 0), targets(c))', t)
+        self.assertIn('PanelRates.clamp(num(c, "lsfg_target", titleId, DeviceTune.frameGenTarget(Prefs.tuned(c), 0)), targets(c))', t)   # 0, or 120 with the Z Flip5 tuning
         self.assertIn('choice(c, tv, target(c, titleId), tl', t)
         self.assertIn('choice(c, mv, multiplier(c, titleId), ml', t)
         self.assertIn('"peak_refresh_rate"', t)

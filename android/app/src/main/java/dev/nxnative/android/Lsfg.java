@@ -61,12 +61,13 @@ final class Lsfg {
     private static boolean bool(Context c, String k, String titleId, boolean d) { return OwnSetting.bool(Prefs.store(prefs(c)), k, titleId, d); }
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
     static boolean on(Context c) { return on(c, null); }
-    static boolean on(Context c, String titleId) { return bool(c, "lsfg", titleId, false); }
+    /** Off by default; with the Z Flip5 tuning on once the Lossless.dll is in the app (DeviceTune.frameGen: the panel's 120 fps from a 30 or 60 fps game) */
+    static boolean on(Context c, String titleId) { return bool(c, "lsfg", titleId, DeviceTune.frameGen(Prefs.tuned(c), privateCopy(c).isFile(), false)); }
     /** The multiplier and target in use: the saved choice, or the nearest one the screen can show (the saved one stays, for a faster refresh setting later) */
     static int multiplier(Context c) { return multiplier(c, null); }
     static int multiplier(Context c, String titleId) { return PanelRates.clamp(num(c, "lsfg_mult", titleId, 2), multipliers(c)); }
     static int target(Context c) { return target(c, null); }
-    static int target(Context c, String titleId) { return PanelRates.clamp(num(c, "lsfg_target", titleId, 0), targets(c)); }
+    static int target(Context c, String titleId) { return PanelRates.clamp(num(c, "lsfg_target", titleId, DeviceTune.frameGenTarget(Prefs.tuned(c), 0)), targets(c)); }
     /** Motion estimation resolution, % of the picture: 50 by default (at 1280x720 on an Adreno 740, 3x at the game's own 33 fps where 100 % was not worth one
      *  generated frame). The old Auto (0) was the full size: read as 100 */
     static int flow(Context c) { return flow(c, null); }

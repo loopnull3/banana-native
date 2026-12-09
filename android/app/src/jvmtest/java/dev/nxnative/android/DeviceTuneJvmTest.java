@@ -7,6 +7,8 @@ package dev.nxnative.android;
  * on &lt;nxDevice or -&gt; &lt;model&gt;                    → "on &lt;true|false&gt;"
  * window &lt;on&gt; &lt;built-in&gt;                       → "window &lt;size&gt;"
  * ram &lt;on&gt; &lt;MemTotal bytes&gt;                     → "ram &lt;RAM saver default&gt;"
+ * fg &lt;on&gt; &lt;dll&gt; &lt;built-in&gt;                   → "fg &lt;frame generation default&gt;"
+ * fgtarget &lt;on&gt; &lt;built-in&gt;                     → "fgtarget &lt;frame generation target default&gt;"
  * env &lt;on&gt; &lt;MemTotal bytes&gt;                     → "env &lt;lines, space-separated, or -&gt;"
  * driver &lt;on&gt; &lt;mesa:time&gt;...                    → "driver &lt;index or -1&gt;" (each installed driver as 1 or 0, a colon and its folder's time)
  * note &lt;on&gt; &lt;nxDevice or -&gt; &lt;model&gt; &lt;bytes&gt;     → "note &lt;the log line, or null&gt;"
@@ -21,6 +23,8 @@ public final class DeviceTuneJvmTest {
             case "on": System.out.println("on " + DeviceTune.on(dev(a[1]), a[2])); break;
             case "window": System.out.println("window " + DeviceTune.window(Boolean.parseBoolean(a[1]), a[2])); break;
             case "ram": System.out.println("ram " + DeviceTune.ramSaver(Boolean.parseBoolean(a[1]), Long.parseLong(a[2]))); break;
+            case "fg": System.out.println("fg " + DeviceTune.frameGen(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]))); break;
+            case "fgtarget": System.out.println("fgtarget " + DeviceTune.frameGenTarget(Boolean.parseBoolean(a[1]), Integer.parseInt(a[2]))); break;
             case "env": {
                 java.util.List<String> e = DeviceTune.env(Boolean.parseBoolean(a[1]), Long.parseLong(a[2]));
                 System.out.println("env " + (e.isEmpty() ? "-" : String.join(" ", e)));

@@ -16,14 +16,16 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 | 발열 | 작은 폴더블 바디 | 무거운 게임에서 몇 분 안에 스로틀링, 프레임이 20–40 fps 사이를 오르내림 |
 | 화면 | 6.7" 2640x1080 120 Hz | 1080p 렌더링은 GPU 부담이 큼 |
 
-그래서 이 빌드는 **기본값**만 바꿉니다. 직접 고른 설정이 항상 우선합니다.
+그래서 이 빌드는 **화질과 발열보다 프레임을 우선**하도록 **기본값**만 바꿉니다. 직접 고른 설정이 항상 우선합니다.
 
 | 설정 | 원본 기본값 | Z Flip5 기본값 | 이유 |
 |---|---|---|---|
-| 게임 해상도 | Phone 1080p | **Phone 720p** | 픽셀 수가 절반 이하이고, GPU 병목 게임에서 효과가 가장 크며, 렌더 타깃 메모리도 줄어듭니다 |
+| 게임 해상도 | Phone 1080p | **Phone 540p** | 1080p의 1/4 픽셀입니다. GPU 병목 게임에서 효과가 가장 크고 렌더 타깃 메모리도 줄어듭니다. 화질이 아쉬우면 설정 › Game resolution에서 720p로 |
+| GPU 클럭 유지 (Keep GPU clock up) | 꺼짐 | **켜짐** | Turnip에서는 GPU를 최고 클럭(719 MHz)으로 고정합니다. 메뉴·로딩 뒤에 클럭이 낮게 머물러 20 fps에 갇히는 현상을 막습니다. 대신 더 뜨거워집니다 |
+| 프레임 생성 (Frame generation) | 꺼짐 | **켜짐, 목표 120 fps** (Lossless.dll을 넣었을 때만) | 게임 프레임 사이에 프레임을 만들어 30/60 fps 게임을 화면에 최대 120 fps로 보여 줍니다. 입력 지연이 조금 늘고 UI가 약간 일렁일 수 있습니다 |
 | GPU 드라이버 | System (퀄컴) | **설치된 Turnip 중 가장 최근 것** | 설정 › GPU 드라이버를 한 번도 바꾸지 않은 경우만 적용. System을 직접 고르면 System 유지 |
 | RAM 세이버 | 꺼짐 | **켜짐 (RAM 8 GB 이하)** | 텍스처 풀을 압축 RAM 대신 저장소 파일에 둬서 메모리 부족 종료를 막습니다. 저장 공간이 몇 GB 필요 |
-| 발열 캡 | (안드로이드에서는 없음) | **thermal status "moderate"부터 30 fps 고정** | 스로틀링으로 프레임이 흔들리기 전에 일정한 30 fps로 고정하고 폰을 식힙니다. 30초 동안 식으면 원래대로 복귀 |
+| 발열 캡 | (안드로이드에서는 없음) | **thermal status "severe"부터만 30 fps 고정** | 시스템이 허락하는 한 프레임을 유지하고, 심하게 뜨거울 때만 일정한 30 fps로 잡아 폰을 식힙니다. 30초 동안 식으면 원래대로 복귀 |
 | 텍스처 캐시 | 60프레임마다 한도 측정 | **매초 측정, 메모리 부족 중에는 한도를 올리지 않음** (8 GB 이하) | 큰 장면 전환 때 메모리 급증으로 종료되는 것을 막습니다 |
 | 시스템 게임 개입 | 허용 | **다운스케일·FPS 강제 끔** | 해상도와 프레임은 앱이 직접 관리합니다 (모든 기기) |
 | 로딩 힌트 | 없음 | **첫 프레임까지 "loading" 상태** | 안드로이드가 로딩 중 CPU 클럭을 올릴 수 있습니다 (모든 기기) |
@@ -33,9 +35,13 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 ### 발열 캡은 언제 동작하나
 
 - 프레임 스텝이 있는 게임(호스트가 vsync 단위로 진행을 제어하는 게임)과, 측정한 프레임레이트에 맞춰 게임 속도가 따라가는 게임(`fps_decouple`)에서만 30 fps로 잡습니다. 프레임 수로 시간을 세는 게임은 느려지기 때문에 건드리지 않습니다.
-- 로그 줄: `[nvn] thermal state 2: the frame step ... holds 30 fps` 그리고 `main: frame limit ... held at 30 fps while the phone is hot`.
+- 로그 줄: `[nvn] thermal state 2: the frame step ... holds 30 fps` (호스트 내부 단계 2 = 안드로이드 severe) 그리고 `main: frame limit ... held at 30 fps while the phone is hot`.
 - 끄기: `env.txt` 또는 게임의 Extra environment에 `DM_THERMAL_CAP=0`.
-- 시점 바꾸기: `DM_THERMAL_CAP_AT=3` (severe, 원본 기본값), `=1` (light, 더 일찍).
+- 시점 바꾸기: `DM_THERMAL_CAP_AT=2` (moderate, 더 일찍 잡아 프레임이 덜 흔들림), `=4` (critical, 더 늦게).
+
+### 프레임 생성 켜기
+
+프레임 생성은 Lossless Scaling(Steam 유료 앱)의 `Lossless.dll`이 필요합니다. 앱에 포함할 수 없으므로 직접 넣어야 합니다: 설정 › **Frame generation** › DLL 선택. 넣고 나면 이 빌드는 자동으로 켜고 목표를 120 fps로 둡니다. 게임 자체 프레임이 30 fps 아래로 떨어지면 생성이 멈춥니다(`DM_LSFG_MIN_FPS`).
 
 ## 설치
 
@@ -90,8 +96,8 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 
 ## Changes in this fork (English)
 
-- `DeviceTune.java`: defaults for the Z Flip5 (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 720p Game resolution, the newest installed Turnip as the default GPU driver, RAM saver on with 8 GB or less, and the host switches `DM_THERMAL_CAP_AT=2`, plus `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
-- Host: `dm_thermal_now()` on Android (`vka_perf.c`, AThermal status mapped onto iOS's scale by `DM_THERMAL_CAP_AT`), so the existing thermal cap (`hle_nvn.c` `thermal_capped`, 30 fps until the phone has been cool for 30 s) works on Android. The frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (`hle_fpslock.c` `limit_thermal`).
+- `DeviceTune.java`: defaults for the Z Flip5, chosen for the highest frame rate (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 540p Game resolution, the newest installed Turnip as the default GPU driver, Keep GPU clock up on (the KGSL floor at the highest clock with Turnip), frame generation on with a 120 fps target once the player's Lossless.dll is in the app, RAM saver on with 8 GB or less, and `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. The thermal cap keeps the host's default (severe). Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
+- Host: `dm_thermal_now()` on Android (`vka_perf.c`, AThermal status mapped onto iOS's scale by `DM_THERMAL_CAP_AT`), so the existing thermal cap (`hle_nvn.c` `thermal_capped`, 30 fps until the phone has been cool for 30 s) works on Android (30 fps from the severe status by default, `DM_THERMAL_CAP_AT`). The frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (`hle_fpslock.c` `limit_thermal`).
 - Manifest: `android.game_mode_config` refuses the system's downscaling and frame rate override, and `GameLoad.java` reports the loading state (`GameManager.setGameState`) until the first frame.
 - Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).
 - None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

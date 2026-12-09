@@ -27,7 +27,8 @@ import java.util.Locale;
  *     Lossless.dll is in the app (Lsfg.privateCopy); without it nothing changes. Generated frames between the game's: a 30 or 60 fps game shown at up to 120.</li>
  * <li>GPU driver: the newest installed Mesa driver (Turnip) while Settings › GPU driver was never set (GpuDriver.selected); picking System there keeps System.</li>
  * <li>RAM saver: on for a game the player did not set (Prefs.ramSaver) on a phone of 8 GB or less (SMALL_RAM): texture pools in a file on storage instead of
- *     compressed RAM, so Android's low memory killer does not end the game.</li>
+ *     compressed RAM, so Android's low memory killer does not end the game. A game Android still ends for memory goes to Strong for its next start
+ *     (Prefs.ramSaverAuto: one level a low-memory end, on every phone).</li>
  * <li>Host switches (env), on 8 GB or less: DM_VK_IMG_HOLD=1 (the texture cache's limit does not rise while memory is short) and DM_VK_IMG_UPDATE_MS=1000 (the
  *     limit measured every second, not every 60 frames). The thermal cap (vka_perf.c dm_thermal_now, hle_nvn.c thermal_capped) keeps the host's default, 30 fps
  *     from the severe status only (DM_THERMAL_CAP_AT=3), so the frame rate stays up as long as the system lets it.</li>

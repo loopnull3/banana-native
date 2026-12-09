@@ -903,6 +903,8 @@
     <string name="err_android_closed_it_without_saying">Android lo cerró sin decir por qué. A menudo es por la memoria: cerrar otras apps antes de jugar puede ayudar.</string>
     <string name="err_android_closed_it_while_it">Android lo cerró mientras estaba en segundo plano: el móvil se quedó sin memoria. Se pierde el progreso sin guardar.</string>
     <string name="err_android_closed_it_the_phone">Android lo cerró: el móvil se quedó sin memoria. Cerrar otras apps antes de jugar puede ayudar.</string>
+    <string name="err_ram_saver_now_on">El ahorro de RAM ya está activado para este juego: usará menos memoria desde el próximo inicio (se cambia en los ajustes del juego).</string>
+    <string name="err_ram_saver_now_strong">El ahorro de RAM: fuerte ya está activado para este juego: usará menos memoria desde el próximo inicio (se cambia en los ajustes del juego).</string>
     <string name="err_the_gpu_driver_stopped_responding">El controlador de GPU dejó de responder, así que el juego tuvo que cerrarse.</string>
     <string name="err_the_game_reached_something_the">El juego llegó a algo que la app aún no puede manejar, así que se detuvo.</string>
     <string name="err_the_game_ran_into_an">El juego encontró un error y se bloqueó.</string>

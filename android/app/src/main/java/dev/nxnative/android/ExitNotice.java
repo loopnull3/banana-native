@@ -75,6 +75,26 @@ final class ExitNotice {
     }
 
     /**
+     * An end that steps the game's RAM saver default up (Prefs.memoryEnd, counted once: the record's "counted=1"): the game was running in the foreground and Android
+     * ended it for memory (memoryKill), or with a SIGKILL of its own (phones whose low-memory killer reports no reason; KILLED). Not a run the player stopped or swiped
+     * away, not a crash the app saw, not a background end (Android ends background apps for memory whatever the game holds).
+     */
+    static boolean memoryEnd(Map<String, String> rec, int reason, int status, String desc, boolean background) {
+        if (!pending(rec) || !"running".equals(rec.get("state")) || "1".equals(rec.get("counted")) || background) return false;
+        return memoryKill(reason, desc) || reason == SIGNALED && status == 9;
+    }
+
+    /** RAM saver's level for a game the player did not set: the phone's default (0 off, 1 on) and one more for each low-memory end of the game's runs, at most 2 (Strong) */
+    static int ramSaverStep(int base, int memoryEnds) { return Math.min(2, Math.max(0, base) + Math.max(0, memoryEnds)); }
+
+    /** The notice's line when an end stepped RAM saver up to level (1 on, 2 Strong); null for none */
+    static String stepLine(int level) {
+        if (level >= 2) return Words.s("err_ram_saver_now_strong", "RAM saver is now Strong for this game, so it uses less memory from the next start (Game settings to change it).");
+        if (level == 1) return Words.s("err_ram_saver_now_on", "RAM saver is now on for this game, so it uses less memory from the next start (Game settings to change it).");
+        return null;
+    }
+
+    /**
      * The sentence for a run's end, or null when there is nothing to tell (the player stopped it, swiped it away, the app was updated, the game ended by itself).
      * reason / status / desc: the process's ApplicationExitInfo (reason NONE without one); background: Android's importance for it was below visible; logTail: the
      * end of the run's log ("" without one)
@@ -118,9 +138,12 @@ final class ExitNotice {
     static String message(String name, String cause) { return message(name, cause, null); }
 
     /** The same with the log's likely cause (LogDigest.likely: what a line of the log means, from dm/tools/log_rules.tsv), when one was found */
-    static String message(String name, String cause, String likely) {
+    static String message(String name, String cause, String likely) { return message(name, cause, likely, null); }
+
+    /** The same with the line of a RAM saver step this end made (stepLine), when it made one */
+    static String message(String name, String cause, String likely, String step) {
         String n = name == null || name.isEmpty() || name.equals("null") ? "The game" : name;
-        return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + Words.s("err_n_nshare_log_sends_the", "\n\nShare log sends the log of that run, which says more.");
+        return n + ": " + cause + (step == null || step.isEmpty() ? "" : "\n\n" + step) + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + Words.s("err_n_nshare_log_sends_the", "\n\nShare log sends the log of that run, which says more.");
     }
 
     /** The "What it means" dialog text: the plain-words meaning, with the technical cause below it */

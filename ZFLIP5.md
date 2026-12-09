@@ -24,7 +24,7 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 | GPU 클럭 유지 (Keep GPU clock up) | 꺼짐 | **켜짐** | Turnip에서는 GPU를 최고 클럭(719 MHz)으로 고정합니다. 메뉴·로딩 뒤에 클럭이 낮게 머물러 20 fps에 갇히는 현상을 막습니다. 대신 더 뜨거워집니다 |
 | 프레임 생성 (Frame generation) | 꺼짐 | **켜짐, 목표 120 fps** (Lossless.dll을 넣었을 때만) | 게임 프레임 사이에 프레임을 만들어 30/60 fps 게임을 화면에 최대 120 fps로 보여 줍니다. 입력 지연이 조금 늘고 UI가 약간 일렁일 수 있습니다 |
 | GPU 드라이버 | System (퀄컴) | **설치된 Turnip 중 가장 최근 것** | 설정 › GPU 드라이버를 한 번도 바꾸지 않은 경우만 적용. System을 직접 고르면 System 유지 |
-| RAM 세이버 | 꺼짐 | **켜짐 (RAM 8 GB 이하)** | 텍스처 풀을 압축 RAM 대신 저장소 파일에 둬서 메모리 부족 종료를 막습니다. 저장 공간이 몇 GB 필요 |
+| RAM 세이버 | 꺼짐 | **켜짐 (RAM 8 GB 이하)**, 메모리 부족으로 한 번 꺼진 게임은 **Strong** | 텍스처 풀을 압축 RAM 대신 저장소 파일에 둬서 메모리 부족 종료를 막습니다. 저장 공간이 몇 GB 필요. 그래도 안드로이드가 메모리 부족으로 게임을 끄면, 그 게임은 다음 실행부터 자동으로 Strong이 됩니다 (아래 "저절로 꺼질 때") |
 | 발열 캡 | (안드로이드에서는 없음) | **thermal status "severe"부터만 30 fps 고정** | 시스템이 허락하는 한 프레임을 유지하고, 심하게 뜨거울 때만 일정한 30 fps로 잡아 폰을 식힙니다. 30초 동안 식으면 원래대로 복귀 |
 | 텍스처 캐시 | 60프레임마다 한도 측정 | **매초 측정, 메모리 부족 중에는 한도를 올리지 않음** (8 GB 이하) | 큰 장면 전환 때 메모리 급증으로 종료되는 것을 막습니다 |
 | 시스템 게임 개입 | 허용 | **다운스케일·FPS 강제 끔** | 해상도와 프레임은 앱이 직접 관리합니다 (모든 기기) |
@@ -69,9 +69,19 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 
 ## 현실적인 기대치
 
-- **Switch 2 타이틀**(타이틀 ID가 `04`로 시작)은 원본 기준으로도 RAM 12 GB(마리오 카트 월드는 16 GB)가 필요합니다. 8 GB에서는 RAM 세이버를 켜도 안드로이드가 종료시킬 수 있습니다. 종료되면 게임 설정에서 **RAM saver: Strong**을 켜 보세요.
+- **Switch 2 타이틀**(타이틀 ID가 `04`로 시작)은 원본 기준으로도 RAM 12 GB(마리오 카트 월드는 16 GB)가 필요합니다. 8 GB에서는 RAM 세이버를 켜도 안드로이드가 종료시킬 수 있습니다 (아래 "저절로 꺼질 때").
 - **Switch 1 타이틀**(`01`로 시작하는 실험용 프로필)은 메모리 요구량이 작아 Z Flip5에 더 잘 맞습니다.
 - 이 튜닝은 실제 Z Flip5에서 프레임을 측정한 결과가 아닙니다. 하드웨어 사양과 프로젝트의 Adreno 740 측정 기록을 바탕으로 정한 기본값입니다. 오버레이(FPS, 온도, RAM)를 켜고 직접 확인하고, 필요하면 설정에서 바꾸세요.
+
+## 저절로 꺼질 때 (메모리 부족 종료)
+
+로그 끝에 오류 줄 없이 게임이 꺼지면 대부분 안드로이드의 메모리 부족 종료(lmkd)입니다. 예를 들어 공식 앱 0.3.55에서 젤다 시간의 오카리나는 인트로 영상 다음 첫 3D 장면에서 꺼졌습니다. 그때 RAM 세이버는 꺼져 있었습니다. 로그를 보면 게임 메모리 1.7 GB가 압축 RAM(zram)에 있었고, 그 순간 게임이 290 MB짜리 12288x12288 그림자 맵을 새로 만들었습니다.
+
+- 이 빌드는 RAM 8 GB 이하에서 RAM 세이버를 기본으로 켭니다. 그래서 게임의 텍스처 풀이 zram 대신 저장소 파일로 갑니다.
+- 그래도 꺼지면 런처가 "게임이 예기치 않게 종료됨" 창에서 이유를 알려 주고, 그 게임만 **RAM 절약: 강함(Strong)**으로 올립니다. 다음 실행부터 적용되고, 큰 텍스처의 가장 세밀한 두 단계를 빼서 메모리를 더 아낍니다. 가까이서 보면 텍스처가 조금 흐려집니다.
+- 게임 설정에서 RAM 절약을 직접 켜거나 끄면 그 선택이 항상 우선합니다.
+- 함께 하면 좋은 것: One UI의 **RAM Plus** 켜기, 게임 전에 다른 앱 닫기, 저장 공간 몇 GB 확보.
+- 다시 꺼지면 그 창의 **Share log**로 로그를 보내 주세요. 로그 시작 부분의 `RAM saver: level ...` 줄에 적용된 단계가 나옵니다.
 
 ## 직접 빌드
 
@@ -99,6 +109,7 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 - `DeviceTune.java`: defaults for the Z Flip5, chosen for the highest frame rate at the panel's full resolution (on with `-PnxDevice=zflip5`, this fork's default, or on a phone whose `Build.MODEL` is SM-F731\*, SCG23 or SC-54D): Phone 1080p Game resolution (the panel's 1080 lines), the newest installed Turnip as the default GPU driver, Keep GPU clock up on (the KGSL floor at the highest clock with Turnip), frame generation on with a 120 fps target once the player's Lossless.dll is in the app, RAM saver on with 8 GB or less, and `DM_VK_IMG_HOLD=1 DM_VK_IMG_UPDATE_MS=1000` with 8 GB or less. The thermal cap keeps the host's default (severe). Each one is a default under the player's own settings, the per-phone recommendations and `env.txt`. The game log's `[nxlaunch] device tune:` line lists them.
 - Host: `dm_thermal_now()` on Android (`vka_perf.c`, AThermal status mapped onto iOS's scale by `DM_THERMAL_CAP_AT`), so the existing thermal cap (`hle_nvn.c` `thermal_capped`, 30 fps until the phone has been cool for 30 s) works on Android (30 fps from the severe status by default, `DM_THERMAL_CAP_AT`). The frame limiter of a game whose speed follows its frame rate holds 30 fps under the same cap (`hle_fpslock.c` `limit_thermal`).
 - Manifest: `android.game_mode_config` refuses the system's downscaling and frame rate override, and `GameLoad.java` reports the loading state (`GameManager.setGameState`) until the first frame.
+- Launcher, every phone: a low-memory end of a game in the foreground steps that game's RAM saver default up one level (on, then Strong; the player's own switches win), and the exit notice says so ([A game ended for memory started again as it was](docs/reference/memory.md#a-game-ended-for-memory-started-again-as-it-was-android)).
 - Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).
 - Shader chain: upstream's `dm/gfx/tools/dmsh_chain.lock` at `149f72c6` still named the translator sources from before `b798b0f9` (`xlate_source 7316b83422981976`), so `xlate_tree.py --check-lib` refused every translator built from that tree and no APK could be made from it. This fork sets the lock's `xlate_source` to the tree's (`b83bdd53a764bd10`, what `dmsh_chain.py --xlate-source-sha` prints) and regenerates the chain headers (`DMSH_CHAIN 1aab9272c8e0`, `DMSH_VK_CHAIN 056d285f9dd7`). The lock's Mac translator fingerprints stay upstream's (the Mac path is not built here). Fast Fusion's `vk_delta.tsv` (only shaders that do not build, `-`) moves to the new version; the other games' delta manifests are of the old one, so phones make a full shader build at Prepare.
 - None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

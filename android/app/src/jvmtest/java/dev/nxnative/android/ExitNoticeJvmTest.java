@@ -11,7 +11,10 @@ import java.nio.file.Paths;
  * cause &lt;record&gt; &lt;reason&gt; &lt;status&gt; &lt;description&gt; &lt;background 0|1&gt; &lt;log&gt;  → "cause &lt;the sentence, or null&gt;"
  * pending &lt;record&gt;                                                     → "pending true|false"
  * running &lt;record&gt; &lt;title ID or -&gt;                                    → "running &lt;pid, or -1&gt;"
- * message &lt;name&gt; &lt;cause&gt; [&lt;likely cause&gt;]                             → "message &lt;the notice's text, \n as \\n&gt;"
+ * message &lt;name&gt; &lt;cause&gt; [&lt;likely cause or -&gt; [&lt;step line&gt;]]                 → "message &lt;the notice's text, \n as \\n&gt;"
+ * memend &lt;record&gt; &lt;reason&gt; &lt;status&gt; &lt;description&gt; &lt;background 0|1&gt;      → "memend &lt;true|false&gt;" (the end steps RAM saver up)
+ * step &lt;base level&gt; &lt;low-memory ends&gt;                                → "step &lt;RAM saver level&gt;"
+ * stepline &lt;level&gt;                                                     → "stepline &lt;the notice's line, or null&gt;"
  * block &lt;thread&gt; &lt;trace file&gt; &lt;max lines&gt;                              → "block &lt;the log block, \n as \\n&gt;"
  * line &lt;class&gt; &lt;message or -&gt;                                         → "line &lt;the record's exception line&gt;"
  * </pre>
@@ -26,7 +29,12 @@ public final class ExitNoticeJvmTest {
                     a[5].equals("1"), file(a[6]))); break;
             case "pending": System.out.println("pending " + ExitNotice.pending(ExitNotice.parse(file(a[1])))); break;
             case "running": System.out.println("running " + ExitNotice.runningPid(ExitNotice.parse(file(a[1])), a[2].equals("-") ? null : a[2])); break;
-            case "message": System.out.println("message " + esc(a.length > 3 ? ExitNotice.message(a[1], a[2], a[3]) : ExitNotice.message(a[1], a[2]))); break;
+            case "message": System.out.println("message " + esc(a.length > 4 ? ExitNotice.message(a[1], a[2], a[3].equals("-") ? null : a[3], a[4])
+                    : a.length > 3 ? ExitNotice.message(a[1], a[2], a[3]) : ExitNotice.message(a[1], a[2]))); break;
+            case "memend": System.out.println("memend " + ExitNotice.memoryEnd(ExitNotice.parse(file(a[1])), Integer.parseInt(a[2]), Integer.parseInt(a[3]),
+                    a[4].equals("-") ? null : a[4], a[5].equals("1"))); break;
+            case "step": System.out.println("step " + ExitNotice.ramSaverStep(Integer.parseInt(a[1]), Integer.parseInt(a[2]))); break;
+            case "stepline": System.out.println("stepline " + ExitNotice.stepLine(Integer.parseInt(a[1]))); break;
             case "meaning": System.out.println("meaning " + esc(a.length > 2 && !a[2].equals("-") ? ExitNotice.meaningMessage(a[1], a[2]) : ExitNotice.meaningMessage(a[1]))); break;
             case "block": System.out.println("block " + esc(ExitNotice.crashBlock(a[1], file(a[2]), Integer.parseInt(a[3])))); break;
             case "line": System.out.println("line " + ExitNotice.exceptionLine(a[1], a[2].equals("-") ? null : a[2])); break;

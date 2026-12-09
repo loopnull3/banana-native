@@ -893,6 +893,8 @@
     <string name="err_android_closed_it_without_saying">Android가 이유 없이 종료했어요. 대개 메모리 때문이며, 플레이 전에 다른 앱을 닫으면 도움이 될 수 있어요.</string>
     <string name="err_android_closed_it_while_it">백그라운드에 있는 동안 휴대폰 메모리가 부족해서 Android가 종료했어요. 저장하지 않은 진행 상황은 사라졌어요.</string>
     <string name="err_android_closed_it_the_phone">휴대폰 메모리가 부족해서 Android가 종료했어요. 플레이 전에 다른 앱을 닫으면 도움이 될 수 있어요.</string>
+    <string name="err_ram_saver_now_on">이제 이 게임에 RAM 절약이 켜져서 다음 실행부터 메모리를 덜 써요 (게임 설정에서 바꿀 수 있어요).</string>
+    <string name="err_ram_saver_now_strong">이제 이 게임에 RAM 절약: 강함이 켜져서 다음 실행부터 메모리를 덜 써요 (게임 설정에서 바꿀 수 있어요).</string>
     <string name="err_the_gpu_driver_stopped_responding">GPU 드라이버가 응답하지 않아서 게임을 종료해야 했어요.</string>
     <string name="err_the_game_reached_something_the">게임이 앱에서 아직 처리할 수 없는 부분에 도달해서 중지됐어요.</string>
     <string name="err_the_game_ran_into_an">게임에서 오류가 발생해 충돌했어요.</string>

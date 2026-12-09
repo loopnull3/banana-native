@@ -1235,6 +1235,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (getIntent().getStringExtra("note") != null) notice(getIntent().getStringExtra("note"));   // why the program before could not run (ProgramSwitch): the host's note
             Native.note("frame generation: " + (Lsfg.on(this, titleId()) ? "on" : "off") + (Lsfg.own(this, titleId()) ? " (this game's own setting)" : " (Settings' default)") + "; " + Lsfg.note);
             if (Prefs.ramSaverLevel(this, id) == 2) Native.note("RAM saver: Strong (DM_VK_RAM_SAVER=2); frame generation " + (Lsfg.on(this, titleId()) ? "on" : "off"));
+            int memEnds = Prefs.memoryEnds(this, id);   // low-memory ends of this game's runs: each stepped its RAM saver default up (Prefs.ramSaverAuto, ExitWatch.count)
+            if (memEnds > 0) Native.note(String.format(java.util.Locale.ROOT, "[nxlaunch] RAM saver: level %d (0 off, 1 on, 2 Strong); the default for this game is level %d after %d low-memory end(s) of its runs (the game's own RAM saver settings win)",
+                    Prefs.ramSaverLevel(this, id), Prefs.ramSaverAuto(this, id), memEnds));
             String tune = DeviceTune.note(Prefs.tuned(this), BuildConfig.NX_DEVICE, Build.MODEL, Prefs.memTotal(this));   // the Galaxy Z Flip5 tuning (DeviceTune), when on
             if (tune != null) Native.note(tune + "; RAM saver for this game " + (Prefs.ramSaver(this, id) ? "on" : "off"));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");

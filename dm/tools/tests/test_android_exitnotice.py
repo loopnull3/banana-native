@@ -99,6 +99,29 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(self.cause(RUN), 'It closed without saying why.')                       # no exit info at all
         self.assertEqual(self.cause(RUN + 'state=native\nsig=6\n', log='[RED] mmap: out of memory\n[dm] CRASH sig=6\n'), mem)
 
+    def test_memory_end_steps_ram_saver(self):   # ExitWatch.count: a foreground low-memory end steps the game's RAM saver default up, once per end
+        memend = lambda rec, reason=NONE, status=0, desc=None, bg=False: self.java('memend', self.file(rec), reason, status, desc or '-', int(bg)) == 'true'
+        self.assertTrue(memend(RUN, LOW_MEMORY))
+        self.assertTrue(memend(RUN, SIGNALED, 9, 'lmk'))
+        self.assertTrue(memend(RUN, SIGNALED, 9))                                     # a SIGKILL with no reason (KILLED: often memory)
+        self.assertFalse(memend(RUN, LOW_MEMORY, bg=True))                            # Android ends background apps for memory whatever the game holds
+        self.assertFalse(memend(RUN + 'counted=1\n', LOW_MEMORY))                     # counted once: the launcher may look again before the notice shows
+        self.assertFalse(memend(RUN + 'shown=1\n', LOW_MEMORY))
+        self.assertFalse(memend(RUN + 'state=stopped\n', SIGNALED, 9))               # Stop
+        self.assertFalse(memend(RUN + 'state=native\nsig=6\n', CRASH_NATIVE, 6))     # a crash the app saw
+        self.assertFalse(memend(RUN, SIGNALED, 11))
+        self.assertFalse(memend(RUN, USER_REQUESTED))
+        self.assertFalse(memend(RUN, ANR))
+        self.assertFalse(memend(None, LOW_MEMORY))
+        step = lambda base, ends: int(self.java('step', base, ends))
+        self.assertEqual([step(0, n) for n in range(4)], [0, 1, 2, 2])                # a phone without the saver by default: on after one end, Strong after two
+        self.assertEqual([step(1, n) for n in range(3)], [1, 2, 2])                   # the Z Flip5 tuning on 8 GB: on from the start, Strong after one end
+        self.assertEqual(self.java('stepline', 0), 'null')
+        self.assertTrue(self.java('stepline', 1).startswith('RAM saver is now on for this game'))
+        self.assertTrue(self.java('stepline', 2).startswith('RAM saver is now Strong for this game'))
+        self.assertEqual(self.java('message', 'Test Game', 'Android closed it.', '-', 'RAM saver is now on.'),
+                         'Test Game: Android closed it.\\n\\nRAM saver is now on.\\n\\nShare log sends the log of that run, which says more.')
+
     def test_last_key_wins(self):
         self.assertIsNone(self.cause(RUN + 'state=native\nsig=11\nstate=stopped\n'))
         self.assertEqual(self.cause(RUN.replace('state=running', 'state=stopped') + 'state=java\n'), 'The app ran into an error and had to close the game.')

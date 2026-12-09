@@ -174,7 +174,18 @@ final class ExitWatch {
     /** A run's end as the notice tells it: the cause sentence and Android's exit info it came from (reason ExitNotice.NONE without one) */
     static final class End {
         final String why, desc; final int reason, status; final boolean background;
+        int step;   // the RAM saver level this end stepped the game to (count), 0 for none
         End(String why, int reason, int status, String desc, boolean background) { this.why = why; this.reason = reason; this.status = status; this.desc = desc; this.background = background; }
+    }
+
+    /** A low-memory end of a run in the foreground (ExitNotice.memoryEnd) counted for its game once ("counted=1" in the record): Prefs.memoryEnd steps the game's RAM
+     *  saver default up a level, so its next start holds less (android/README.md, When the game stops unexpectedly). The end's step is what the notice tells */
+    static void count(Context c, Map<String, String> rec, End e) {
+        String id = rec.get("title");
+        if (e == null || id == null || id.isEmpty() || !ExitNotice.memoryEnd(rec, e.reason, e.status, e.desc, e.background)) return;
+        append(record(c), "counted=1\n");
+        rec.put("counted", "1");
+        e.step = Prefs.memoryEnd(c, id);
     }
 
     /** The record's end, or null (nothing to tell, or the process still runs). waitForAndroid: a run the app did not see end has no cause until Android has its exit info */
@@ -263,7 +274,7 @@ final class ExitWatch {
         // Gone: Android writes its exit info as the process dies; a run the app did not see end waits for it up to about 6 s, then is told without it
         boolean wait = waits++ < 3;
         End end = end(a, rec, wait);
-        if (end != null) { show(a, rec, end); return false; }
+        if (end != null) { count(a, rec, end); show(a, rec, end); return false; }
         if (wait) return true;
         shown(a);   // nothing to tell (the player swiped it away, an update, the game's own exit): not read again
         return false;
@@ -284,7 +295,7 @@ final class ExitWatch {
                 String url = v == null ? null : v.docUrl();
                 String likely = LogDigest.likely(v, end.why);
                 FixFinder.Fix fix = FixOffer.find(a, v, rec);   // "Try: <row>" for this end (FixFinder), on the notice and on What it means
-                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely))
+                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely, ExitNotice.stepLine(end.step)))
                         .setPositiveButton(android.R.string.ok, null);
                 FixOffer.add(a, b, fix, rec);
                 if (log != null) b.setNeutralButton(Tx.s(R.string.common_share_log), (d, w) -> a.shareLog(log, dg != null && dg.isFile() ? dg : null));
@@ -314,8 +325,11 @@ final class ExitWatch {
     /** The game's screen restored into a new process (GameActivity.onCreate): the cause of the end before, when the record has one, else null; marked shown */
     static String restoredCause(Activity a) {
         Map<String, String> rec = read(a);
-        String why = cause(a, rec, false);
+        End e = end(a, rec, false);
+        count(a, rec, e);
         if (ExitNotice.pending(rec)) shown(a);
-        return why;
+        if (e == null) return null;
+        String step = ExitNotice.stepLine(e.step);
+        return step == null ? e.why : e.why + " " + step;
     }
 }

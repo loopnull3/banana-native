@@ -125,7 +125,22 @@ jobs:
           . "$LOGGED"
           cd android/app
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          args=(--no-daemon --stacktrace "-PnxPackStage=$RUNNER_TEMP/work/stage" -PnxApp=zflip5 -PnxDevice=zflip5)
+          # Maven Central answers runners' shared addresses with 429 Too Many Requests at times (zflip5 run of 5e0e26d: jsr305's pom); Google's mirror of Maven
+          # Central serves the same artifacts, so its URL replaces Maven Central's in settings.gradle's repositories for this build
+          cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def fix = { repos ->
+              repos.withType(MavenArtifactRepository).configureEach { r ->
+                  def u = r.url.toString()
+                  if (u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2')) r.url = mirror
+              }
+          }
+          beforeSettings { s ->
+              fix(s.pluginManagement.repositories)
+              fix(s.dependencyResolutionManagement.repositories)
+          }
+          GRADLE
+          args=(--no-daemon --stacktrace -I "$RUNNER_TEMP/maven-mirror.init.gradle" "-PnxPackStage=$RUNNER_TEMP/work/stage" -PnxApp=zflip5 -PnxDevice=zflip5)
           if [ -n "$GAMES" ]; then
             [[ "$GAMES" =~ ^[0-9A-Fa-f]{16}(,[0-9A-Fa-f]{16})*$ ]] || { echo "::error::games: title IDs, comma-separated"; exit 1; }
             args+=("-PnxGames=$GAMES")

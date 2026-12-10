@@ -22,8 +22,8 @@ import java.nio.ByteOrder;
  * </ul>
  * USB bulk transfers: Android's accessory function reads at most 16 KiB a transfer and a transfer ends at a short packet, so the writer sends at most CHUNK bytes a
  * transfer, the reader always asks for CHUNK bytes, and a message whose length is a whole number of 64-byte packets is followed by a NOP (no zero-length packet is
- * needed on either side, which Android's bulkTransfer does not send). A message always starts a transfer, so a reader that finds no header where one should be (a
- * message cut off when the other side went away) drops what it holds and starts again at the next transfer.
+ * needed on either side, which Android's bulkTransfer does not send). A message always starts a transfer, and all its transfers but the last are whole chunks, so a
+ * reader finds a message cut off when the other side went away (Reader.next) and starts again with the next one.
  */
 public final class Wire {
     private Wire() {}
@@ -88,25 +88,37 @@ public final class Wire {
         private final Link link;
         private byte[] buf = new byte[CHUNK * 4];
         private int start, end;
+        /** Where the last transfer read begins in buf */
+        private int last;
         /** Transfers dropped while finding the next message (for logs) */
         public int dropped;
 
         public Reader(Link link) { this.link = link; }
 
-        /** The next message other than NOP, into m (its data array grows as needed); EOFException at the link's end */
+        /**
+         * The next message other than NOP, into m (its data array grows as needed); EOFException at the link's end. A message the other side cut off (it went
+         * away mid-message and started again) shows by the writer's rules: only a message's last transfer is short, and only a NOP follows a message in its last
+         * transfer. Such a message is dropped, and reading starts again at the transfer that broke the rule (a new message starts a transfer).
+         */
         public Msg next(Msg m) throws IOException {
             for (;;) {
                 int have = end - start, need = HEADER;
                 if (have >= HEADER) {
                     int len = ((buf[start + 4] & 0xff) << 24) | ((buf[start + 5] & 0xff) << 16) | ((buf[start + 6] & 0xff) << 8) | (buf[start + 7] & 0xff);
                     if (buf[start + 2] != MAGIC0 || buf[start + 3] != MAGIC1 || len < 0 || len > MAX_PAYLOAD) {
-                        start = end = 0;   // not a header: the rest of a cut-off message
+                        start = end = last = 0;   // not a header: the rest of a cut-off message
                         dropped++;
                         continue;
                     }
                     need = HEADER + len;
                     if (have >= need) {
                         int type = buf[start] & 0xff, flags = buf[start + 1] & 0xff;
+                        int after = have - need;   // what the message's last transfer holds after it: nothing, or its NOP
+                        if (after != 0 && !(after == HEADER && (buf[start + need] & 0xff) == NOP && buf[start + need + 2] == MAGIC0
+                                && buf[start + need + 3] == MAGIC1)) {
+                            restart();
+                            continue;
+                        }
                         if (type != NOP) {
                             if (m.data.length < len) m.data = new byte[Math.max(len, m.data.length * 2)];
                             System.arraycopy(buf, start + HEADER, m.data, 0, len);
@@ -115,7 +127,7 @@ public final class Wire {
                             m.len = len;
                         }
                         start += need;
-                        if (start == end) start = end = 0;
+                        if (start == end) start = end = last = 0;
                         if (type != NOP) return m;
                         continue;
                     }
@@ -123,6 +135,7 @@ public final class Wire {
                 // room for a whole transfer after the bytes held (the reader always asks for CHUNK bytes: a transfer is never split)
                 if (buf.length - end < CHUNK) {
                     System.arraycopy(buf, start, buf, 0, have);
+                    last -= start;
                     start = 0;
                     end = have;
                     if (buf.length - end < CHUNK || buf.length < need + CHUNK) {
@@ -131,10 +144,20 @@ public final class Wire {
                         buf = b;
                     }
                 }
+                last = end;
                 int r = link.read(buf, end, CHUNK);
                 if (r < 0) throw new EOFException("screen link closed");
                 end += r;
+                if (r < CHUNK && end - start < HEADER) { start = end = last = 0; dropped++; }   // a short transfer ends a message, and none is this short
+                else if (r < CHUNK && end - start < need) restart();   // a short transfer that does not end the message
             }
+        }
+
+        /** Drops the message being read: everything before the last transfer, or everything when the message began in it */
+        private void restart() {
+            dropped++;
+            if (last > start) start = last;
+            else start = end = last = 0;
         }
     }
 

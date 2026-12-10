@@ -15,7 +15,8 @@ graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedd
 
 > [!NOTE]
 > Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. The project contains no Nintendo code,
-> firmware or keys and decrypts nothing: it reads only a dump of a game you own, made from your own console. Most of the
+> firmware or keys: it reads a dump of a game you own, made from your own console, or your own encrypted NSPs with the keys
+> and firmware you import from that console (Settings › Keys and firmware). Most of the
 > code was written with an AI coding assistant (Claude) and tested by hand. [More](docs/players/about.md).
 
 ## Games

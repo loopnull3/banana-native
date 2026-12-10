@@ -931,6 +931,9 @@ public final class MainActivity extends Activity {
         // One Folders row: the games folders (GamesFolders.java), and from its sheet each game's game, pack and save folders (Folders.dialog)
         gamesFoldersRow = new Ui.Setting(this, "📁", Tx.s(R.string.common_folders), v -> GamesFolders.sheet(this)).value(GamesFolders.summary(this)).chevron(this);
         sys.addView(gamesFoldersRow.view);
+        // the player's own keys and firmware, and the encrypted NSPs they open (RetailUi.java)
+        keysRow = new Ui.Setting(this, "🔑", Tx.s(R.string.keys_and_firmware), v -> RetailUi.sheet(this)).value(RetailUi.summary(this)).chevron(this);
+        sys.addView(keysRow.view);
         sys.addView(new Ui.Setting(this, "🧹", Tx.s(R.string.settings_storage), v -> StorageUi.dialog(this)).value(Tx.s(R.string.settings_remove_leftovers_and_old_files)).chevron(this).view);   // (StorageUi.java)
         // some phones stop or slow a background job once the screen is off (GitHub discussion 58): Home keeps the screen on while preparing (Ondevice), the service its wake lock
         sys.addView(new Ui.Setting(this, "🔆", Tx.s(R.string.settings_keep_the_screen_on_while), null).toggle(this, Prefs.keepScreenPreparing(this), (b, on) -> Prefs.keepScreenPreparing(this, on))
@@ -1010,11 +1013,12 @@ public final class MainActivity extends Activity {
     /** A settings group's card of rows, under its section label */
     private LinearLayout settingsCard(LinearLayout content) { return Ui.add(content, Ui.listCard(this), 8); }
 
-    private Ui.Setting gamesFoldersRow;
+    private Ui.Setting gamesFoldersRow, keysRow;
 
     /** The settings rows' current values (after a dialog, on resume) */
     void refreshSettings() {
         if (gamesFoldersRow != null) gamesFoldersRow.value(GamesFolders.summary(this));
+        if (keysRow != null) keysRow.value(RetailUi.summary(this));
         if (overlayRow == null) return;
         updateRow.value(Updater.versionText(this));
         boolean ov = Prefs.overlay(this);
@@ -1984,6 +1988,13 @@ public final class MainActivity extends Activity {
     }
 
     /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
+    /** A .nup the app wrote (RetailUi: encrypted NSPs), added as a picked one: by its path when the app may read it there, else used where it is (PickedNup) */
+    void addWritten(Uri u) {
+        String p = Environment.isExternalStorageManager() ? PathUtil.documentToPath(u) : null;
+        if (p != null) gamePicked(new File(p));
+        else nupHere(u);
+    }
+
     void copied(File game) {
         Toast.makeText(this, Tx.s(R.string.home_copied_into_the_app, game.getName()), Toast.LENGTH_LONG).show();
         gamePicked(game);
@@ -2174,6 +2185,7 @@ public final class MainActivity extends Activity {
         if (Ondevice.activityResult(this, request, result, data)) return;
         if (Covers.activityResult(this, request, result, data)) return;
         if (request == ReadinessActivity.REQUEST) { if (result == ReadinessActivity.FIX_DRIVER) GpuDriver.dialog(this, PICK_DRIVER); return; }   // its "Pick a GPU driver"
+        if (RetailUi.activityResult(this, request, result, data)) return;   // keys, firmware, encrypted NSPs: a multiple pick has no getData, and a closed picker matters
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (request == PICK_BG) {
             if (UiLook.pickBackground(this, data.getData())) { Prefs.background(this, 2); bananas.setLook(2); }
@@ -2325,7 +2337,13 @@ public final class MainActivity extends Activity {
         if (single) {
             Pick k = picks.get(0);
             if (k.error != null) {
-                if (k.plain != null) Ui.explain(this, Tx.s(Nx.isNx(k.game.getName()) ? R.string.home_cannot_use_this_nx : R.string.home_cannot_use_this_nsp), k.plain, k.error)
+                if (Nsp.ENCRYPTED.equals(k.plain)) {   // a retail NSP: made into a .nup with the player's own keys (RetailUi), with the update and DLC beside it
+                    boolean keys = RetailUi.haveKeys(this);
+                    new PadFocus.Builder(this).setTitle(Tx.s(R.string.nsp_encrypted_title)).setMessage(Tx.s(keys ? R.string.nsp_encrypted_text : R.string.nsp_encrypted_no_keys))
+                            .setPositiveButton(Tx.s(keys ? R.string.nsp_decrypt : R.string.keys_and_firmware), (d, w) -> { if (keys) RetailUi.decryptPicked(this, k.game); else RetailUi.sheet(this); })
+                            .setNegativeButton(android.R.string.cancel, null).show();
+                }
+                else if (k.plain != null) Ui.explain(this, Tx.s(Nx.isNx(k.game.getName()) ? R.string.home_cannot_use_this_nx : R.string.home_cannot_use_this_nsp), k.plain, k.error)
                         .setPositiveButton(android.R.string.ok, null).show();
                 else if (k.unsupported && k.dump && !"fake".equals(BuildConfig.NX_PACK_ENGINE))
                     new PadFocus.Builder(this).setMessage(k.error)

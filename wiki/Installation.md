@@ -6,7 +6,7 @@ New here? The [Quick start](Quick-Start) has the five steps on one page, and the
 
 - **Android 13 or newer**, a 64-bit phone with a **Snapdragon (Adreno) GPU** and **at least 12 GB of RAM**. Mario Kart World (`0400C3F00006E000`) needs 16 GB.
 - Tested on a Snapdragon 8 Elite Gen 5 (Adreno 840) with 16 GB, with the phone's own Qualcomm (system) driver and with the latest Turnip. Other drivers and phones may not work; reports are welcome ([Tested devices](Tested-Devices)).
-- **Your own dump** of the game, made from your own console, as a folder (or a `.nup` file of one). The folder has `base/`, and `updates/<version>/` and `dlc/` if you have them, each with `exefs/` and `romfs/`. NSP and XCI files do not work. No keys or firmware are needed, and this wiki does not explain how to get games.
+- **Your own dump** of the game, made from your own console, as a folder (or a `.nup` file of one). The folder has `base/`, and `updates/<version>/` and `dlc/` if you have them, each with `exefs/` and `romfs/`. Encrypted NSP files work once you import your own console's `prod.keys` (Settings > Keys and firmware): the app makes them into a `.nup`. XCI files do not work. Without NSPs no keys or firmware are needed, and this wiki does not explain how to get games or keys.
 - About 1 GB free for the prepared game (the dump itself is read in place). Preparing on the phone needs 2 GB more while it runs.
 - Recommended: a phone cooler (strongly for Mario Kart World), and a Windows PC or a Mac to prepare games faster ([PC or Mac](First-Start-and-Prepare#preparing-on-a-pc-or-a-mac)).
 - Optional: your own `Lossless.dll` from Lossless Scaling for Windows, for frame generation. It is not included.

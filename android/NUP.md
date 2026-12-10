@@ -124,11 +124,15 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
 - Tests: `NupJvmTest` (javac + java, no Gradle runner yet; see its header): 293 checks on a synthetic `.nup`, 30 on the
   real DKB one.
 
+## A .nup the app writes
+
+From the player's encrypted NSPs, decrypted with their own imported keys, the launcher writes a `.nup` itself (`NupWriter`, [Keys and firmware](README.md#keys-and-firmware)): the files stored plain (codec 0) in package order, each 16-byte aligned with its SHA-256, the meta blocks after them, then the TOC, and the superblock last, so a file cut short has no valid superblock. One game package (a base for version 0, else a base-less update, flag 1) and one add-on package per DLC.
+
 ## A plaintext NSP, read where it is
 
 NSP Box (github.com/smarkyie/NSP-Box) writes a game or a DLC as an NSP of unsigned, unencrypted NCAs (a PFS0; no keys). The app reads one where it is, as it reads a
 `.nup`, with no copy and no unpacking: its files are byte ranges of the NSP (the NCAs' sections are stored plain), so each reader makes the TOC of a NUP file from
-the NSP and goes on as for a `.nup`. Names are the same with `.nsp` (`game.nsp:update/131072/romfs`). Not read: an encrypted (retail) NCA, a patch or delta
+the NSP and goes on as for a `.nup`. Names are the same with `.nsp` (`game.nsp:update/131072/romfs`). Not read: an encrypted (retail) NCA (the launcher makes those into a `.nup`: [Keys and firmware](README.md#keys-and-firmware)), a patch or delta
 record, an NCA no record names; the refusal says which.
 
 - Package of a game NSP: `update/<version>` (a base-less update, flag 1: the NSP is a whole snapshot of that version, the update already laid over the base) or

@@ -104,6 +104,20 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 - 아직 실제 기기에서 시험하지 않았습니다. 문제가 있으면 두 기기에서 `adb logcat -s ScreenLink BananaScreen` 로그를 보내 주세요.
 - 자세한 내용(영문): [azahar/README.md](azahar/README.md)
 
+## 암호화된 NSP, 키와 펌웨어
+
+설정 › 시스템 › **키와 펌웨어**에서 본인 콘솔의 키와 펌웨어를 넣을 수 있습니다. 앱에는 키나 펌웨어가 들어 있지 않고, 구하는 방법도 안내하지 않습니다. 가져온 파일은 앱의 비공개 저장소에만 보관되고, 같은 화면에서 지울 수 있습니다.
+
+1. **prod.keys 가져오기…**로 본인 콘솔의 `prod.keys`를 넣습니다. NSP 안에 티켓이 없는 게임이 있으면 **title.keys 가져오기…**도 넣습니다.
+2. (선택) **NCA 폴더에서 가져오기…** 또는 **.zip에서 가져오기…**로 펌웨어를 넣으면, 게임이 콘솔의 실제 글꼴(버튼 아이콘 포함)과 시스템 데이터(Mii 모델 등)를 씁니다. 펌웨어가 없으면 지금처럼 앱의 대체 글꼴을 씁니다.
+3. **NSP 파일 선택…**에서 게임 NSP를 업데이트·DLC NSP와 함께 여러 개 고릅니다. 앱이 버전, DLC 수, 크기를 보여 주고, **.nup 저장…**을 누르면 저장할 위치를 고릅니다. 다 만들어지면 게임 목록에 바로 추가되고, 그다음은 일반 `.nup`과 똑같이 준비 → 플레이입니다.
+
+- 게임 추가에서 암호화된 NSP를 고르면, 같은 폴더의 업데이트·DLC NSP와 함께 **.nup 만들기**를 바로 제안합니다.
+- 여러 버전이 있으면 이 앱이 지원하는 빌드 중 가장 새 버전을, 없으면 가장 새 버전을 씁니다. DLC는 타이틀마다 가장 새 버전을 넣습니다.
+- `.nup`은 NSP를 합친 만큼 공간이 필요합니다. 만드는 동안 앱을 열어 두세요(화면이 꺼지지 않게 유지합니다). 중지하거나 실패하면 만들던 파일은 지워집니다.
+- 안 되는 경우와 이유: 키가 맞지 않음, 가져온 키보다 새 키 세대가 필요한 콘텐츠(콘솔 업데이트 후 키를 다시 가져오기), 티켓도 title.keys도 없는 타이틀 키, 본편 없이 업데이트만 있음, DLC만 있음, NCZ(압축 NSP), 클라우드 파일(먼저 휴대폰 저장소로 복사).
+- 테스트 키로 만든 가짜 NSP와 가짜 펌웨어로만 검증했습니다. 실제 기기와 실제 게임에서는 아직 시험하지 않았습니다.
+
 ## 직접 빌드
 
 GitHub Actions: `.github/workflows/android-zflip5.yml` (push 또는 Actions › **Build Z Flip5 APK** › Run workflow). 게임 목록은 실행할 때 `games` 입력(타이틀 ID, 쉼표 구분)으로 줄일 수 있습니다. 전체 게임 빌드는 약 1시간 걸립니다. `zflip5-v1` 같은 태그를 push하면 Releases에 APK가 올라갑니다.
@@ -134,4 +148,5 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 - Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).
 - 3DS: Banana 3DS, the Azahar 3DS emulator with a USB second screen for the bottom screen, and Banana Screen, the second device's app, built by `scripts/build_azahar.sh` and `.github/workflows/android-azahar.yml` ([azahar/README.md](azahar/README.md)); the launcher's home screen has a 3DS button that opens it (`ThreeDs.java`).
 - Shader chain: upstream's `dm/gfx/tools/dmsh_chain.lock` at `149f72c6` still named the translator sources from before `b798b0f9` (`xlate_source 7316b83422981976`), so `xlate_tree.py --check-lib` refused every translator built from that tree and no APK could be made from it. This fork sets the lock's `xlate_source` to the tree's (`b83bdd53a764bd10`, what `dmsh_chain.py --xlate-source-sha` prints) and regenerates the chain headers (`DMSH_CHAIN 1aab9272c8e0`, `DMSH_VK_CHAIN 056d285f9dd7`). The lock's Mac translator fingerprints stay upstream's (the Mac path is not built here). Fast Fusion's `vk_delta.tsv` (only shaders that do not build, `-`) moves to the new version; the other games' delta manifests are of the old one, so phones make a full shader build at Prepare.
+- Keys and firmware: Settings › System › Keys and firmware imports the player's own `prod.keys`, `title.keys` and firmware; their encrypted NSPs (base, update, DLC) become one `.nup` ([android/README.md](android/README.md#keys-and-firmware)), and the host's `MountSystemData` mounts the imported system data first (`DM_SYSDATA_DIR`). AGENTS.md's Inputs rule says so; nothing ships keys or firmware.
 - None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

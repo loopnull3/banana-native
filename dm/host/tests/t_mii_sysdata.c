@@ -77,6 +77,21 @@ int main(void) {
     snprintf(q, sizeof q, "%s/ShapeMid.dat", p); struct stat s1, s2; stat(q, &s1);
     CHECK(dm_mii_standin(p) == 1 && !stat(q, &s2) && s1.st_ino == s2.st_ino && s1.st_mtime == s2.st_mtime, "asked again, the stand-in is not written again");
     CHECK(h_fs_MountSysData("Other", 0x0100000000000803ull, NULL, 0) == RES_TARGET_NOT_FOUND, "another system data archive: target not found");
+    // A player's imported firmware ($DM_SYSDATA_DIR/<id>, Firmware.java): its archives mount from there, the Mii model's in place of the stand-in; one it lacks is still not found
+    snprintf(p, sizeof p, "%s/fw", root); mkdir(p, 0755); setenv("DM_SYSDATA_DIR", p, 1);
+    snprintf(q, sizeof q, "%s/fw/0100000000000803", root); mkdir(q, 0755);
+    snprintf(q, sizeof q, "%s/fw/0100000000000803/data.bin", root); FILE *f = fopen(q, "wb"); fputs("firmware", f); fclose(f);
+    snprintf(q, sizeof q, "%s/fw/0100000000000802", root); mkdir(q, 0755);
+    snprintf(q, sizeof q, "%s/fw/0100000000000802/Own.dat", root); f = fopen(q, "wb"); fputs("mii", f); fclose(f);
+    g_nmnt = 0; cache = 0;
+    CHECK(h_fs_QuerySysDataCache(&cache, 0x0100000000000803ull) == RES_OK && cache > 0 && h_fs_MountSysData("Other", 0x0100000000000803ull, NULL, cache) == RES_OK,
+          "an imported archive mounts");
+    int64_t got = 0; uint8_t *d = read_all("Other:/data.bin", &got);
+    CHECK(d && got == 8 && !memcmp(d, "firmware", 8), "and reads its own files"); free(d);
+    CHECK(h_fs_MountSysData("MiiResource", 0x0100000000000802ull, NULL, 0) == RES_OK && (d = read_all("MiiResource:/Own.dat", &got)) && got == 3, "the imported Mii model wins over the stand-in");
+    free(d);
+    CHECK(h_fs_MountSysData("MiiResource2", 0x0400000000000849ull, NULL, 0) == RES_OK && texture_ok("MiiResource2:/NXTextureMidSRGB.dat"), "an archive the import lacks still has its stand-in");
+    CHECK(h_fs_MountSysData("Other2", 0x0100000000000804ull, NULL, 0) == RES_TARGET_NOT_FOUND, "and one with neither: target not found");
     rm_tree(root);
     printf("== mii system data: %d checks, %d failed ==\n", checks, fails); return fails != 0;
 }

@@ -59,8 +59,8 @@ final class Nsp {
         Refused(String plain, String detail, Throwable cause) { super(detail, cause); this.plain = plain; }
     }
 
-    static final String ENCRYPTED = "This NSP is encrypted. The app reads only the plain NSPs that NSP Box writes (it has no keys and needs none). "
-            + "Make the NSP with NSP Box, or use a .nup or a dump folder.";
+    static final String ENCRYPTED = "This NSP is encrypted. Add it again to make it into a .nup with your own console's keys (Settings › Keys and firmware), "
+            + "or use a plain NSP that NSP Box writes, a .nup or a dump folder.";
     static final String NOT_NSP = "This file is not an NSP (it has no NSP header), although its name ends in .nsp. It may be another kind of file, or a download that did not finish.";
     static final String CUT_OFF = "This NSP is incomplete or damaged (the file ends too early or its tables are wrong). Copy or download it again, and check the file's size.";
     static final String DLC_ONLY = "This NSP holds only DLC, no game. Add the game's own NSP (or .nup); the DLC is found beside it when they are in the same folder.";

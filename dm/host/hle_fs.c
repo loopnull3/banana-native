@@ -713,11 +713,12 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
     }
     return mount_releasable(name, dir, 1, 1);   // mount_impl logs it; files that no longer open answer "target not found" (soft), never a FATAL
 }
-// System data archives are firmware content, which the host does not have. The two Mii model archives are the host's stand-in, one directory of files in their shared layout with
-// every part blank (hle_mii.c dm_mii_standin), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel, 0100000000000802 (Mario Kart 8 Deluxe mounts it as
-// MiiResource: and builds Mii heads from it at boot, for the title screen's demo race), and the Switch 2's, 0400000000000849 (Nintendo Switch Sports Resort mounts it as MiiResource:;
-// refused, the game went on with an empty Mii resource and, minutes later in two-player Avioneta, read its texture file's part sizes through a null pointer, main+0x1cdcfb4 under
-// main+0x1cd2e30). Any other archive answers "target not found", as for a title that is not installed
+// System data archives are firmware content. A player who imported their own console's firmware (Android: Settings › Keys and firmware, Firmware.java) has each archive's RomFS
+// unpacked in $DM_SYSDATA_DIR/<id, 16 lower-case hex digits>/, and that directory is what mounts, read-only. Without it, the two Mii model archives are the host's stand-in, one
+// directory of files in their shared layout with every part blank (hle_mii.c dm_mii_standin), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel,
+// 0100000000000802 (Mario Kart 8 Deluxe mounts it as MiiResource: and builds Mii heads from it at boot, for the title screen's demo race), and the Switch 2's, 0400000000000849
+// (Nintendo Switch Sports Resort mounts it as MiiResource:; refused, the game went on with an empty Mii resource and, minutes later in two-player Avioneta, read its texture file's
+// part sizes through a null pointer, main+0x1cdcfb4 under main+0x1cd2e30). Any other archive answers "target not found", as for a title that is not installed
 #define SYSDATA_MIIMODEL 0x0100000000000802ull
 #define SYSDATA_MIIMODEL_SW2 0x0400000000000849ull
 int dm_mii_standin(const char *dir);
@@ -725,7 +726,9 @@ int dm_mii_standin(const char *dir);
 // AppendMii made, in host/MiiDatabase.dat (hle_mii.c). A console's own system data and Mii database are not read from it here
 const char *dm_system_dir(char *buf, size_t n) { return envdir("DM_SYSTEM_DIR", "run/platform/system", buf, n); }
 static int sysdata_dir(char *dir, size_t n, uint64_t id) {
-    char t[1024];
+    char t[1024]; struct stat st;
+    const char *fw = getenv("DM_SYSDATA_DIR");
+    if (fw && fw[0] && snprintf(dir, n, "%s/%016llx", fw, (unsigned long long)id) < (int)n && !stat(dir, &st) && S_ISDIR(st.st_mode)) return 1;
     if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;
     return dm_mii_standin(dir);
 }
@@ -734,7 +737,7 @@ HLE_FORCE("_ZN2nn2fs29QueryMountSystemDataCacheSizeEPmNS_3ncm12SystemDataIdE", "
     *out = sysdata_dir(dir, sizeof dir, id) ? romfs_work_size(dir) : 0x1000;
     return RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs15MountSystemDataEPKcNS_3ncm12SystemDataIdEPvm", "fsp-srv; system data: the host's stand-in for the Switch's and the Switch 2's Mii model data, nothing else", Result, h_fs_MountSysData, const char *name, uint64_t id, void *cache, size_t sz) {
+HLE_FORCE("_ZN2nn2fs15MountSystemDataEPKcNS_3ncm12SystemDataIdEPvm", "fsp-srv; system data: the player's imported firmware archive ($DM_SYSDATA_DIR/<id>), else the host's stand-in for the Switch's and the Switch 2's Mii model data", Result, h_fs_MountSysData, const char *name, uint64_t id, void *cache, size_t sz) {
     (void)cache; (void)sz; char dir[1024];
     if (!sysdata_dir(dir, sizeof dir, id)) { LOG("[RED] fs mount system data %s: the host has no %016llx", name, (unsigned long long)id); return RES_TARGET_NOT_FOUND; }
     return mount(name, dir, 1);

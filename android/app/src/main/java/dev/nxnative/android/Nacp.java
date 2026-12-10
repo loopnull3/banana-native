@@ -87,7 +87,7 @@ final class Nacp {
         }
     }
 
-    private static Control control(byte[] b, int lang, byte[] icon) {
+    static Control control(byte[] b, int lang, byte[] icon) {
         byte[] t = titles(b);
         int e = entry(t, lang);
         String title = e < 0 ? null : text(t, e * 0x300, 0x200), publisher = e < 0 ? null : text(t, e * 0x300 + 0x200, 0x100);

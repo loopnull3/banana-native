@@ -5,7 +5,7 @@ Five steps from nothing to playing. Each step links to the page with the details
 ## Before you start (2 minutes)
 
 - Your phone has **Android 13 or newer**, a **Snapdragon** chip and **12 GB of RAM or more** (16 GB for Mario Kart World). Other phones may not work: look in [Tested devices](Tested-Devices) first.
-- You have a copy of your game ("dump") that you made from **your own console**. This wiki does not explain how to get games and the app needs no keys.
+- You have a copy of your game ("dump") that you made from **your own console**. This wiki does not explain how to get games or keys; a dump folder or `.nup` needs no keys (encrypted NSPs need your own console's, imported in Settings > Keys and firmware).
 - You have a few GB free on the phone and a charger. The first setup of a game takes a while.
 
 ## The steps

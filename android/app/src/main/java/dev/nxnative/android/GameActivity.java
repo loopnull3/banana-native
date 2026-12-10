@@ -1110,15 +1110,24 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // a program pack (a Switch 2 Edition's program 1): each program index's RomFS for the indexed MountRom (hle_fs.c DM_ROMFS_PROGRAM_<i>; 0 is the game's, "conorig")
             for (Map.Entry<Integer, String> e : pack.romfsProgramPaths(game).entrySet())
                 env.add("DM_ROMFS_PROGRAM_" + e.getKey() + "=" + e.getValue());
-            try (java.io.InputStream fin = getAssets().open(GameFonts.ASSET)) {   // the shared-font stand-in (dm/third_party/fonts): the host serves it instead of the phone's own fonts; a DM_FONT_DIR line of the user's comes later and wins
-                File fontDir = new File(getFilesDir(), "fonts");
-                GameFonts.place(fontDir, GameFonts.STANDARD, Streams.readAll(fin));
-                env.add(GameFonts.envLine(fontDir));
-            } catch (IOException e) { unknownNotes.add("[nxlaunch] the shared font stand-in is not placed (" + e.getMessage() + "): the host uses the phone's own fonts"); }
-            try (java.io.InputStream fin = getAssets().open(GameFonts.EXT_ASSET)) {   // the button icons in game text (shared-font type 5: hle_sdk16.c), in the same folder; without it they draw as '?'
-                GameFonts.place(new File(getFilesDir(), "fonts"), GameFonts.EXT, Streams.readAll(fin));
-            } catch (java.io.FileNotFoundException e) {   // an APK built without fontTools: the host's [YELLOW] line says so
-            } catch (IOException e) { unknownNotes.add("[nxlaunch] the button-icon font is not placed (" + e.getMessage() + "): button icons in game text draw as '?'"); }
+            // The shared fonts: those of the player's own firmware when it is imported (Settings › Keys and firmware, Firmware.java), else the stand-in (dm/third_party/fonts); the
+            // host serves them instead of the phone's own fonts; a DM_FONT_DIR line of the user's comes later and wins
+            File fwFonts = Firmware.fonts(getFilesDir());
+            File fontDir = fwFonts != null ? fwFonts : new File(getFilesDir(), "fonts");
+            if (fwFonts == null) {
+                try (java.io.InputStream fin = getAssets().open(GameFonts.ASSET)) {
+                    GameFonts.place(fontDir, GameFonts.STANDARD, Streams.readAll(fin));
+                    env.add(GameFonts.envLine(fontDir));
+                } catch (IOException e) { unknownNotes.add("[nxlaunch] the shared font stand-in is not placed (" + e.getMessage() + "): the host uses the phone's own fonts"); }
+            } else env.add(GameFonts.envLine(fontDir));
+            if (fwFonts == null || !new File(fwFonts, GameFonts.EXT).isFile()) {   // the button icons in game text (shared-font type 5: hle_sdk16.c), in the same folder; without it they draw as '?'
+                try (java.io.InputStream fin = getAssets().open(GameFonts.EXT_ASSET)) {
+                    GameFonts.place(fontDir, GameFonts.EXT, Streams.readAll(fin));
+                } catch (java.io.FileNotFoundException e) {   // an APK built without fontTools: the host's [YELLOW] line says so
+                } catch (IOException e) { unknownNotes.add("[nxlaunch] the button-icon font is not placed (" + e.getMessage() + "): button icons in game text draw as '?'"); }
+            }
+            File sysData = Firmware.systemData(getFilesDir());   // the firmware's other system data for MountSystemData (hle_fs.c), in place of the host's stand-ins
+            if (sysData != null) env.add("DM_SYSDATA_DIR=" + sysData.getPath());
             String gpuNote = settingsEnv(id, packDir(), env);
             cheatsEnv(id, pack, packDir, env);
             // The 3D scene (Game settings › Resolution, ResPresets; Advanced › 3D scene, SceneRes): the chosen RomFS overlay in the pack, made by the pack step from the player's files,

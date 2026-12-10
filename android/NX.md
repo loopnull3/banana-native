@@ -3,7 +3,7 @@
 Play and prepare a game straight from one `.nx` file (github.com/fab918/nxformat, `docs/SPEC.md` release 1.0.4, header versions
 `(0,2)` and `(0,3)`), with no unpacking, as a `.nup` is ([NUP.md](NUP.md)). The `.nx` is the user's dump: the app and the pack tools only
 read it, and nothing here writes one except the test fixture writer (`dm/tools/nx_pack.py`). An `.nx` is an archive of games that are already
-decrypted: it holds no keys and needs none.
+decrypted: it holds no keys and needs none (encrypted NSPs are [another route](README.md#keys-and-firmware)).
 
 ## The format in one paragraph
 

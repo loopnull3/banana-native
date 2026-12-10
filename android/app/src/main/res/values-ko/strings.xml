@@ -142,6 +142,9 @@
     <string name="home_replace">교체</string>
     <string name="home_restore_saves">세이브 복원</string>
     <string name="home_settings">설정</string>
+    <string name="home_3ds">3DS 게임 (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">Banana 3DS가 설치되어 있지 않습니다</string>
+    <string name="home_3ds_missing_body">3DS 게임은 별도 앱인 Banana 3DS에서 실행됩니다. 두 번째 화면 연결 기능을 넣은 Azahar 3DS 에뮬레이터입니다. 이 앱을 받은 곳의 Banana 3DS 릴리스에서 banana-3ds.apk를 설치하세요.\n\n태블릿 같은 다른 Android 기기에 하단 화면을 띄우려면 그 기기에 banana-screen.apk를 설치하고 두 기기를 USB 케이블로 연결하세요.</string>
     <string name="home_shaders_build_as_you_play">플레이하면서 셰이더를 빌드해요</string>
     <string name="home_shaders_missing">셰이더 없음</string>
     <string name="home_show_defaults_for_all_games">모든 게임의 기본값 보기</string>

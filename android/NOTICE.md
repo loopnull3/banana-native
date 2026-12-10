@@ -127,3 +127,8 @@ adriadam10's [mkw-recomp](https://github.com/adriadam10/mkw-recomp) (MIT). It li
 from Recompia revision `75dae2f2ccdada74e6b8ba12ea7de30560a84221`, whose file carries `SPDX-License-Identifier: GPL-3.0-or-later`.
 The Android adaptation keeps the game's original aspect field and corrects its completed projection. The GPL implementation lives under
 `dm/host/android/` so the Mac and iPhone host builds do not include it; the MIT files retain their own license.
+
+**Banana 3DS and Banana Screen are GPL-3.0-or-later.** [`azahar/`](../azahar/README.md) builds the [Azahar](https://github.com/azahar-emu/azahar) 3DS emulator
+(GPL-2.0-or-later, its Android app GPL-3.0-or-later) at a pinned commit with this repository's patch and files, as a separate app (`dev.nxnative.azahar`), and the
+second device's app (`dev.nxnative.screen`), which shares the patch's USB link code. Both APKs are GPL-3.0-or-later; their complete source is `azahar/` and Azahar at
+the commit in `azahar/AZAHAR_COMMIT`. The launcher only opens Banana 3DS (`ThreeDs.java`) and contains none of its code.

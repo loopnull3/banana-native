@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen link: the accessory the emulator's device, as USB host, makes of this one (Aoa.MODEL_SCREEN) -->
+<resources>
+    <usb-accessory manufacturer="Banana Native" model="Screen Link Screen" version="1" />
+</resources>

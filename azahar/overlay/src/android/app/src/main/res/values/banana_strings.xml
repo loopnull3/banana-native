@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banana Native: this build's own name, so it installs and shows beside Azahar -->
+<resources>
+    <string name="banana_app_name" translatable="false">Banana 3DS</string>
+</resources>

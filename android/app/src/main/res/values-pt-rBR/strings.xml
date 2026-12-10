@@ -142,6 +142,9 @@
     <string name="home_replace">Substituir</string>
     <string name="home_restore_saves">Restaurar saves</string>
     <string name="home_settings">Configurações</string>
+    <string name="home_3ds">Jogos de 3DS (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">O Banana 3DS não está instalado</string>
+    <string name="home_3ds_missing_body">Os jogos de 3DS rodam no Banana 3DS, um app separado: o emulador de 3DS Azahar com ligação a uma segunda tela. Instale o banana-3ds.apk a partir da versão do Banana 3DS, no mesmo lugar deste app.\n\nPara mostrar a tela de baixo em outro aparelho Android, como um tablet, instale nele o banana-screen.apk e ligue os dois com um cabo USB.</string>
     <string name="home_shaders_build_as_you_play">Shaders compilados enquanto joga</string>
     <string name="home_shaders_missing">Shaders ausentes</string>
     <string name="home_show_defaults_for_all_games">Mostrar padrões para todos os jogos</string>

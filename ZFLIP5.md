@@ -83,6 +83,27 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 - 함께 하면 좋은 것: One UI의 **RAM Plus** 켜기, 게임 전에 다른 앱 닫기, 저장 공간 몇 GB 확보.
 - 다시 꺼지면 그 창의 **Share log**로 로그를 보내 주세요. 로그 시작 부분의 `RAM saver: level ...` 줄에 적용된 단계가 나옵니다.
 
+## 3DS 게임: Banana 3DS와 두 번째 화면 (S6)
+
+3DS 게임은 별도 앱 **Banana 3DS**에서 실행합니다. Azahar 3DS 에뮬레이터에 USB 두 번째 화면 기능을 넣은 버전입니다. 홈 화면의 3DS 버튼(두 화면 모양)을 누르면 이 앱이 열립니다. 설치돼 있지 않으면 설치 안내가 나옵니다. 게임은 본인 3DS에서 덤프한 것을 Azahar와 같은 방식으로 추가합니다.
+
+| 기기 | 설치할 파일 | 하는 일 |
+|---|---|---|
+| Z Flip5 | `banana-3ds.apk` | 게임 실행, 상단 화면 |
+| Galaxy Tab S6 같은 두 번째 기기 (Android 7 이상) | `banana-screen.apk` (바나나 스크린) | 하단 화면 + 터치스크린 |
+
+두 파일은 Releases의 `azahar-build-*` 릴리스에 함께 올라갑니다.
+
+1. 두 기기를 USB-C 데이터 케이블로 연결합니다. 한쪽 기기에서 "Banana 3DS(또는 바나나 스크린)로 열까요?"라고 물으면 **항상**에 체크하고 허용하세요. 상대 기기가 액세서리 모드로 바뀐 뒤 한 번 더 물을 수 있습니다.
+2. Banana 3DS에서 게임을 시작합니다. 1~2초 안에 하단 화면이 S6로 넘어가 4:3 비율로 화면 높이를 꽉 채웁니다. 플립5에는 상단 화면만 남습니다. 듀얼 스크린 게임기처럼 S6를 터치하면 3DS 터치스크린으로 동작합니다.
+3. 케이블을 뽑거나 S6에서 바나나 스크린을 나가면, 두 화면이 다시 플립5에 원래 레이아웃으로 돌아옵니다.
+
+- 어느 기기가 USB 호스트가 되든 동작합니다. 호스트가 상대 기기에 전원을 주므로, 태블릿이 호스트면 플립5가 충전됩니다. 바꾸려면 아무 기기에서나 USB 알림의 "USB 제어 기기"를 바꾸세요.
+- 반응이 없으면 S6에서 바나나 스크린을 직접 열거나 게임을 다시 시작하세요. 두 앱은 시작할 때 서로를 찾습니다.
+- 하단 화면은 H.264 영상으로 전송되므로 상단 화면보다 1~2프레임 늦을 수 있습니다.
+- 아직 실제 기기에서 시험하지 않았습니다. 문제가 있으면 두 기기에서 `adb logcat -s ScreenLink BananaScreen` 로그를 보내 주세요.
+- 자세한 내용(영문): [azahar/README.md](azahar/README.md)
+
 ## 직접 빌드
 
 GitHub Actions: `.github/workflows/android-zflip5.yml` (push 또는 Actions › **Build Z Flip5 APK** › Run workflow). 게임 목록은 실행할 때 `games` 입력(타이틀 ID, 쉼표 구분)으로 줄일 수 있습니다. 전체 게임 빌드는 약 1시간 걸립니다. `zflip5-v1` 같은 태그를 push하면 Releases에 APK가 올라갑니다.
@@ -111,5 +132,6 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 - Manifest: `android.game_mode_config` refuses the system's downscaling and frame rate override, and `GameLoad.java` reports the loading state (`GameManager.setGameState`) until the first frame.
 - Launcher, every phone: a low-memory end of a game in the foreground steps that game's RAM saver default up one level (on, then Strong; the player's own switches win), and the exit notice says so ([A game ended for memory started again as it was](docs/reference/memory.md#a-game-ended-for-memory-started-again-as-it-was-android)).
 - Tests: `dm/tools/tests/test_android_devicetune.py` (with `DeviceTuneJvmTest`).
+- 3DS: Banana 3DS, the Azahar 3DS emulator with a USB second screen for the bottom screen, and Banana Screen, the second device's app, built by `scripts/build_azahar.sh` and `.github/workflows/android-azahar.yml` ([azahar/README.md](azahar/README.md)); the launcher's home screen has a 3DS button that opens it (`ThreeDs.java`).
 - Shader chain: upstream's `dm/gfx/tools/dmsh_chain.lock` at `149f72c6` still named the translator sources from before `b798b0f9` (`xlate_source 7316b83422981976`), so `xlate_tree.py --check-lib` refused every translator built from that tree and no APK could be made from it. This fork sets the lock's `xlate_source` to the tree's (`b83bdd53a764bd10`, what `dmsh_chain.py --xlate-source-sha` prints) and regenerates the chain headers (`DMSH_CHAIN 1aab9272c8e0`, `DMSH_VK_CHAIN 056d285f9dd7`). The lock's Mac translator fingerprints stay upstream's (the Mac path is not built here). Fast Fusion's `vk_delta.tsv` (only shaders that do not build, `-`) moves to the new version; the other games' delta manifests are of the old one, so phones make a full shader build at Prepare.
 - None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

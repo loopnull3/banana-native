@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_app_name">Banana Screen</string>
+    <string name="screen_no_link">Connect this device to the phone running Banana 3DS with a USB cable.\n\nIf nothing happens, open the USB notification on either device and change which one controls the USB.</string>
+    <string name="screen_no_game">Connected to the phone.\n\nStart a 3DS game in Banana 3DS: its bottom screen appears here, and touching it is the touch screen.</string>
+    <string name="screen_starting">Starting the picture…</string>
+</resources>

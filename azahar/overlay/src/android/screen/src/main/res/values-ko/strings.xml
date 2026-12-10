@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_app_name">바나나 스크린</string>
+    <string name="screen_no_link">Banana 3DS를 실행한 휴대폰에 USB 케이블로 이 기기를 연결하세요.\n\n아무 반응이 없으면 두 기기 중 한쪽의 USB 알림을 열고 USB를 제어하는 기기를 바꿔 보세요.</string>
+    <string name="screen_no_game">휴대폰과 연결되었습니다.\n\nBanana 3DS에서 3DS 게임을 시작하면 하단 화면이 여기에 나오고, 이 화면을 터치하면 터치스크린으로 동작합니다.</string>
+    <string name="screen_starting">화면을 받는 중…</string>
+</resources>

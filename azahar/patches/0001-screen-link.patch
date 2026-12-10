@@ -1,0 +1,261 @@
+diff --git a/src/android/app/build.gradle.kts b/src/android/app/build.gradle.kts
+index 0ca28ba..ac22951 100644
+--- a/src/android/app/build.gradle.kts
++++ b/src/android/app/build.gradle.kts
+@@ -21,7 +21,8 @@ plugins {
+  * next 680 years.
+  */
+ val autoVersion = (((System.currentTimeMillis() / 1000) - 1451606400) / 10).toInt()
+-val abiFilter = listOf("arm64-v8a", "x86_64")
++// Banana Native: phones only
++val abiFilter = listOf("arm64-v8a")
+ 
+ val downloadedJniLibsPath = "${layout.buildDirectory.get().asFile.path}/downloadedJniLibs"
+ 
+@@ -63,7 +64,8 @@ android {
+     defaultConfig {
+         // The application ID refers to Lime3DS to allow for
+         // the Play Store listing, which was originally set up for Lime3DS, to still be used.
+-        applicationId = "org.azahar_emu.azahar"
++        // Banana Native: its own package, installed beside Azahar
++        applicationId = "dev.nxnative.azahar"
+         minSdk = 29
+         targetSdk = 37
+         versionCode = autoVersion
+@@ -195,6 +197,9 @@ android {
+         named("main") {
+             // Set up path for downloaded native libraries
+             jniLibs.srcDir(downloadedJniLibsPath)
++            // Banana Native screen link
++            java.srcDir("../screenlink/common/java")
++            java.srcDir("../screenlink/source/java")
+         }
+     }
+ }
+diff --git a/src/android/app/src/main/AndroidManifest.xml b/src/android/app/src/main/AndroidManifest.xml
+index 7c45db3..9c4076e 100644
+--- a/src/android/app/src/main/AndroidManifest.xml
++++ b/src/android/app/src/main/AndroidManifest.xml
+@@ -28,6 +28,10 @@
+         android:version="0x00401000"
+         android:required="true" />
+ 
++    <!-- Banana Native screen link: a second device over USB, in either role -->
++    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
++    <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
++
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+     <uses-permission android:name="android.permission.INTERNET" />
+@@ -39,7 +43,7 @@
+ 
+     <application
+         android:name="org.citra.citra_emu.CitraApplication"
+-        android:label="@string/app_name"
++        android:label="@string/banana_app_name"
+         android:icon="@mipmap/ic_launcher"
+         android:appCategory="game"
+         android:allowBackup="false"
+@@ -63,6 +67,27 @@
+             </intent-filter>
+         </activity>
+ 
++        <!-- Banana Native screen link: takes the USB device or accessory of a second screen -->
++        <activity
++            android:name="org.citra.citra_emu.display.UsbLinkActivity"
++            android:exported="true"
++            android:excludeFromRecents="true"
++            android:noHistory="true"
++            android:theme="@android:style/Theme.Translucent.NoTitleBar">
++            <intent-filter>
++                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
++            </intent-filter>
++            <intent-filter>
++                <action android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED" />
++            </intent-filter>
++            <meta-data
++                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
++                android:resource="@xml/screen_link_device" />
++            <meta-data
++                android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED"
++                android:resource="@xml/screen_link_accessory" />
++        </activity>
++
+         <activity
+             android:name="org.citra.citra_emu.features.settings.ui.SettingsActivity"
+             android:configChanges="orientation|screenSize|uiMode"
+diff --git a/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt b/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
+index c511ee5..f1b9eb2 100644
+--- a/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
++++ b/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
+@@ -127,6 +127,12 @@ object NativeLibrary {
+      */
+     external fun onSecondaryTouchMoved(xAxis: Float, yAxis: Float)
+ 
++    /**
++     * Banana Native screen link: a linked device shows the secondary display, so this one shows
++     * the top screen only and the secondary display the bottom one.
++     */
++    external fun setScreenLinked(linked: Boolean)
++
+     external fun reloadSettings()
+ 
+     external fun getTitleId(filename: String): Long
+diff --git a/src/android/app/src/main/java/org/citra/citra_emu/activities/EmulationActivity.kt b/src/android/app/src/main/java/org/citra/citra_emu/activities/EmulationActivity.kt
+index 09593c9..7f3e51b 100644
+--- a/src/android/app/src/main/java/org/citra/citra_emu/activities/EmulationActivity.kt
++++ b/src/android/app/src/main/java/org/citra/citra_emu/activities/EmulationActivity.kt
+@@ -35,6 +35,7 @@ import org.citra.citra_emu.databinding.ActivityEmulationBinding
+ import org.citra.citra_emu.dialogs.NetPlayDialog
+ import org.citra.citra_emu.display.ScreenAdjustmentUtil
+ import org.citra.citra_emu.display.SecondaryDisplay
++import org.citra.citra_emu.display.UsbScreen
+ import org.citra.citra_emu.features.input.GamepadEventHandler
+ import org.citra.citra_emu.features.input.GamepadHelper
+ import org.citra.citra_emu.features.settings.model.BooleanSetting
+@@ -133,6 +134,7 @@ class EmulationActivity : AppCompatActivity() {
+ 
+         secondaryDisplayManager = SecondaryDisplay(this)
+         secondaryDisplayManager.updateDisplay()
++        UsbScreen.attach(this)
+ 
+         NativeLibrary.initMultiplayer()
+ 
+@@ -301,6 +303,7 @@ class EmulationActivity : AppCompatActivity() {
+         NativeLibrary.playTimeManagerStop()
+         isEmulationRunning = false
+         instance = null
++        UsbScreen.detach(this)
+         secondaryDisplayManager.releasePresentation()
+         secondaryDisplayManager.releaseVD()
+ 
+diff --git a/src/android/app/src/main/java/org/citra/citra_emu/display/SecondaryDisplay.kt b/src/android/app/src/main/java/org/citra/citra_emu/display/SecondaryDisplay.kt
+index 2b26808..14f18dc 100644
+--- a/src/android/app/src/main/java/org/citra/citra_emu/display/SecondaryDisplay.kt
++++ b/src/android/app/src/main/java/org/citra/citra_emu/display/SecondaryDisplay.kt
+@@ -131,7 +131,12 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
+ 
+         // intentional cache a local copy to avoid frequent calls to getSecondaryDisplays()
+         val secondaryDisplays = getSecondaryDisplays()
+-        val displayToUse = if (secondaryDisplays.isEmpty() ||
++        // Banana Native screen link: a device linked over USB comes first
++        val usbDisplay = UsbScreen.display
++        val displayToUse = if (usbDisplay != null) {
++            currentDisplayId = usbDisplay.displayId
++            usbDisplay
++        } else if (secondaryDisplays.isEmpty() ||
+             // Theoretically, the NONE option is no longer selectable, but
+             // I am leaving this in for backwards compatibility
+             CitraSettings.activeSettings.get(IntSetting.SECONDARY_DISPLAY_LAYOUT) ==
+diff --git a/src/android/app/src/main/jni/native.cpp b/src/android/app/src/main/jni/native.cpp
+index 7a4bc62..a9533a2 100644
+--- a/src/android/app/src/main/jni/native.cpp
++++ b/src/android/app/src/main/jni/native.cpp
+@@ -40,6 +40,7 @@
+ #include "core/core.h"
+ #include "core/frontend/applets/default_applets.h"
+ #include "core/frontend/camera/factory.h"
++#include "core/frontend/framebuffer_layout.h"
+ #include "core/hle/service/am/am.h"
+ #include "core/hle/service/fs/archive.h"
+ #include "core/hle/service/nfc/nfc.h"
+@@ -586,6 +587,20 @@ void Java_org_citra_citra_1emu_NativeLibrary_updateFramebuffer([[maybe_unused]]
+     }
+ }
+ 
++void Java_org_citra_citra_1emu_NativeLibrary_setScreenLinked([[maybe_unused]] JNIEnv* env,
++                                                             [[maybe_unused]] jobject obj,
++                                                             jboolean linked) {
++    if (Layout::AndroidLinkedSecondary() == static_cast<bool>(linked)) {
++        return;
++    }
++    Layout::SetAndroidLinkedSecondary(linked);
++    LOG_INFO(Frontend, "Screen link: {}", linked ? "on, one screen per device" : "off");
++    auto& system = Core::System::GetInstance();
++    if (system.IsPoweredOn()) {
++        system.GPU().Renderer().UpdateCurrentFramebufferLayout(AndroidUtils::IsPortraitMode());
++    }
++}
++
+ void Java_org_citra_citra_1emu_NativeLibrary_swapScreens([[maybe_unused]] JNIEnv* env,
+                                                          [[maybe_unused]] jobject obj,
+                                                          jboolean swap_screens, jint rotation) {
+diff --git a/src/android/settings.gradle.kts b/src/android/settings.gradle.kts
+index 7eab9ec..4d80bde 100644
+--- a/src/android/settings.gradle.kts
++++ b/src/android/settings.gradle.kts
+@@ -20,3 +20,5 @@ dependencyResolutionManagement {
+ }
+ 
+ include(":app")
++// Banana Native: the second device's app (Banana Screen)
++include(":screen")
+diff --git a/src/core/frontend/emu_window.cpp b/src/core/frontend/emu_window.cpp
+index 52b6c67..b3fb095 100644
+--- a/src/core/frontend/emu_window.cpp
++++ b/src/core/frontend/emu_window.cpp
+@@ -278,6 +278,10 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
+ #ifdef ANDROID
+     if (is_secondary) {
+         layout = Layout::AndroidSecondaryLayout(width, height);
++    } else if (Layout::AndroidLinkedSecondary()) {
++        // Banana Native screen link: the other screen is on the linked device
++        layout = Layout::SingleFrameLayout(width, height, Settings::values.swap_screen.GetValue(),
++                                           Settings::values.upright_screen.GetValue());
+     }
+ #endif
+ 
+diff --git a/src/core/frontend/framebuffer_layout.cpp b/src/core/frontend/framebuffer_layout.cpp
+index 2c823a5..c690668 100644
+--- a/src/core/frontend/framebuffer_layout.cpp
++++ b/src/core/frontend/framebuffer_layout.cpp
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <atomic>
+ #include <cmath>
+ 
+ #include "common/assert.h"
+@@ -338,7 +339,22 @@ FramebufferLayout SeparateWindowsLayout(u32 width, u32 height, bool is_secondary
+     return SingleFrameLayout(width, height, is_secondary, upright);
+ }
+ 
++static std::atomic<bool> android_linked_secondary{false};
++
++void SetAndroidLinkedSecondary(bool linked) {
++    android_linked_secondary = linked;
++}
++
++bool AndroidLinkedSecondary() {
++    return android_linked_secondary;
++}
++
+ FramebufferLayout AndroidSecondaryLayout(u32 width, u32 height) {
++    if (android_linked_secondary) {
++        // The screen the primary window does not show (the bottom one unless swapped)
++        return SingleFrameLayout(width, height, !Settings::values.swap_screen.GetValue(),
++                                 Settings::values.upright_screen.GetValue());
++    }
+     const Settings::SecondaryDisplayLayout layout =
+         Settings::values.secondary_display_layout.GetValue();
+     switch (layout) {
+diff --git a/src/core/frontend/framebuffer_layout.h b/src/core/frontend/framebuffer_layout.h
+index 1ecc56f..85645e1 100644
+--- a/src/core/frontend/framebuffer_layout.h
++++ b/src/core/frontend/framebuffer_layout.h
+@@ -155,6 +155,14 @@ FramebufferLayout SeparateWindowsLayout(u32 width, u32 height, bool is_secondary
+  */
+ FramebufferLayout AndroidSecondaryLayout(u32 width, u32 height);
+ 
++/**
++ * Banana Native screen link: a second device linked over USB shows the secondary display. While
++ * linked, the primary window shows one screen and the secondary the other (like the two screens
++ * of the console), whatever the layout settings say; the settings are not changed.
++ */
++void SetAndroidLinkedSecondary(bool linked);
++bool AndroidLinkedSecondary();
++
+ /**
+  * Factory method for constructing a custom FramebufferLayout
+  * @param width Window framebuffer width in pixels

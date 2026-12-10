@@ -481,6 +481,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(dp(36), dp(36));
         up.leftMargin = up.rightMargin = dp(3);
         dockRow.addView(userButton, up);
+        dockRow.addView(dockButton(R.drawable.ic_3ds, Tx.s(R.string.home_3ds), false, v -> ThreeDs.open(this)));
         dockRow.addView(dockButton(R.drawable.ic_wiki, Tx.s(R.string.settings_player_wiki), false, v -> openLink(WIKI_URL)));
         settingsButton = dockButton(R.drawable.ic_settings, Tx.s(R.string.home_settings), false, v -> page(true));
         FrameLayout sb = new FrameLayout(this);   // the button with the update dot in its corner

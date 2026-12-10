@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen link (dev.nxnative.screenlink.Aoa): Android phones and tablets this app, as USB host, asks to become its accessory. Keep in step with Aoa.ANDROID_VENDORS. -->
+<resources>
+    <usb-device vendor-id="1256" /> <!-- Samsung -->
+    <usb-device vendor-id="6353" /> <!-- Google, and any device in accessory mode -->
+    <usb-device vendor-id="10007" /> <!-- Xiaomi -->
+    <usb-device vendor-id="10864" /> <!-- OnePlus -->
+    <usb-device vendor-id="8888" /> <!-- Motorola -->
+    <usb-device vendor-id="8921" /> <!-- OPPO -->
+    <usb-device vendor-id="11669" /> <!-- vivo -->
+    <usb-device vendor-id="4817" /> <!-- Huawei -->
+    <usb-device vendor-id="13211" /> <!-- Honor -->
+    <usb-device vendor-id="4046" /> <!-- Sony -->
+    <usb-device vendor-id="4100" /> <!-- LG -->
+</resources>

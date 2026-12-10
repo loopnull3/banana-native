@@ -1,0 +1,19 @@
+// Gradle init script for scripts/build_azahar.sh: Maven Central answers shared addresses (CI runners, proxies) with 429 Too Many Requests at times; Google's
+// mirror of Maven Central serves the same artifacts. It replaces Maven Central in every repository list and goes first in the plugin repositories, ahead of
+// the Gradle plugin portal, which sends most plugin dependencies on to Maven Central.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def central = { u -> u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2') }
+def fix = { repos ->
+    repos.withType(MavenArtifactRepository).configureEach { r ->
+        if (central(r.url.toString())) r.url = mirror
+    }
+}
+beforeSettings { s ->
+    s.pluginManagement.repositories.maven { url = mirror; name = 'MavenCentralMirror' }
+    fix(s.pluginManagement.repositories)
+    fix(s.dependencyResolutionManagement.repositories)
+    s.gradle.beforeProject { p ->
+        fix(p.buildscript.repositories)
+        fix(p.repositories)
+    }
+}

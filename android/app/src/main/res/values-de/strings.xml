@@ -142,6 +142,9 @@
     <string name="home_replace">Ersetzen</string>
     <string name="home_restore_saves">Spielstände wiederherstellen</string>
     <string name="home_settings">Einstellungen</string>
+    <string name="home_3ds">3DS-Spiele (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">Banana 3DS ist nicht installiert</string>
+    <string name="home_3ds_missing_body">3DS-Spiele laufen in Banana 3DS, einer eigenen App: dem 3DS-Emulator Azahar mit Verbindung zu einem zweiten Bildschirm. Installiere banana-3ds.apk aus dem Banana-3DS-Release, von derselben Stelle wie diese App.\n\nUm den unteren Bildschirm auf einem zweiten Android-Gerät wie einem Tablet zu zeigen, installiere dort banana-screen.apk und verbinde beide mit einem USB-Kabel.</string>
     <string name="home_shaders_build_as_you_play">Shader entstehen beim Spielen</string>
     <string name="home_shaders_missing">Shader fehlen</string>
     <string name="home_show_defaults_for_all_games">Standards für alle Spiele anzeigen</string>

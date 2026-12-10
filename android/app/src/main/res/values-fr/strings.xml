@@ -142,6 +142,9 @@
     <string name="home_replace">Remplacer</string>
     <string name="home_restore_saves">Restaurer les parties</string>
     <string name="home_settings">Paramètres</string>
+    <string name="home_3ds">Jeux 3DS (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">Banana 3DS n\'est pas installée</string>
+    <string name="home_3ds_missing_body">Les jeux 3DS tournent dans Banana 3DS, une app à part : l\'émulateur 3DS Azahar avec une liaison vers un second écran. Installez banana-3ds.apk depuis la version Banana 3DS, au même endroit que cette app.\n\nPour afficher l\'écran du bas sur un second appareil Android, comme une tablette, installez-y banana-screen.apk et reliez les deux par un câble USB.</string>
     <string name="home_shaders_build_as_you_play">Les shaders se créent pendant que vous jouez</string>
     <string name="home_shaders_missing">Shaders manquants</string>
     <string name="home_show_defaults_for_all_games">Afficher les valeurs par défaut pour tous les jeux</string>

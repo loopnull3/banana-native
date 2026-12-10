@@ -142,6 +142,9 @@
     <string name="home_replace">替换</string>
     <string name="home_restore_saves">恢复存档</string>
     <string name="home_settings">设置</string>
+    <string name="home_3ds">3DS 游戏 (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">未安装 Banana 3DS</string>
+    <string name="home_3ds_missing_body">3DS 游戏在单独的应用 Banana 3DS 中运行：带第二屏幕连接功能的 Azahar 3DS 模拟器。请从获取本应用的同一位置，在 Banana 3DS 发布版中安装 banana-3ds.apk。\n\n若要在平板等第二台 Android 设备上显示下屏，请在该设备上安装 banana-screen.apk，并用 USB 数据线连接两台设备。</string>
     <string name="home_shaders_build_as_you_play">着色器在游玩时生成</string>
     <string name="home_shaders_missing">缺少着色器</string>
     <string name="home_show_defaults_for_all_games">显示所有游戏的默认设置</string>

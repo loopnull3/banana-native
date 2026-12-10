@@ -1,0 +1,122 @@
+# Builds Banana 3DS (the Azahar 3DS emulator at azahar/AZAHAR_COMMIT with Banana Native's USB screen link) and Banana Screen (the second device's app) with
+# scripts/build_azahar.sh, and publishes both APKs as a release (azahar/README.md). Azahar's Android build needs JDK 17, the SDK's CMake 3.30.3 and NDK 27.3.13750724.
+# The APKs are signed with the debug key of the secret NX_DEBUG_KEYSTORE when it is set (as android-zflip5.yml), so builds install over each other.
+# A failing step leaves the end of its log as error annotations on the run, which the checks API serves without the Actions log API.
+# Releases: a tag azahar-v* makes a release of that tag; every other push or manual run a pre-release azahar-build-<run number> on its commit.
+name: Build Banana 3DS (Azahar) APKs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    tags: ['azahar-v*']
+    paths:
+      - 'azahar/**'
+      - 'scripts/build_azahar.sh'
+      - '.github/workflows/android-azahar.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-azahar-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NDK_VERSION: 27.3.13750724
+  CMAKE_VERSION: 3.30.3
+
+# Actions are pinned to commit SHAs (the tag in the comment), as in tests.yml. JDK 17 and the Android SDK are the image's own.
+jobs:
+  apk:
+    name: Banana 3DS and Banana Screen APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Step logger (logged <name> <command...>; failures become annotations)
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cat > "$RUNNER_TEMP/logged.sh" <<'SH'
+          # logged <name> <command...>: runs the command with its output in the job log and in $RUNNER_TEMP/logs/<name>.log; on failure the end of that log
+          # becomes an error annotation, so the failure can be read through the checks API
+          note() {   # note <title> <file>
+            local msg; msg=$(grep -v '^w: ' "$2" | tail -n 60 | cut -c1-300 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')
+            echo "::error title=$1::$msg"
+          }
+          logged() {
+            local name=$1; shift; local log="$RUNNER_TEMP/logs/$name.log" rc
+            set +e; "$@" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}; set -e
+            if [ "$rc" != 0 ]; then
+              note "$name failed (exit $rc)" "$log"
+              grep -n -E 'error:|FAILED|What went wrong' "$log" | head -n 40 > "$log.errors" || true
+              if [ -s "$log.errors" ]; then note "$name: first errors" "$log.errors"; fi
+            fi
+            return $rc
+          }
+          SH
+          echo "LOGGED=$RUNNER_TEMP/logged.sh" >> "$GITHUB_ENV"
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h / | tail -1
+      - name: Toolchains (NDK, CMake, JDK 17)
+        run: |
+          . "$LOGGED"
+          # the image has the SDK's licences accepted; no `yes |` (under pipefail its broken pipe fails the step)
+          logged sdkmanager "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Debug signing key (secret NX_DEBUG_KEYSTORE, if set)
+        env:
+          NX_DEBUG_KEYSTORE: ${{ secrets.NX_DEBUG_KEYSTORE }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$NX_DEBUG_KEYSTORE" ]; then
+            printf '%s' "$NX_DEBUG_KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "signing with the repository's debug key"
+          else
+            echo "::warning::no NX_DEBUG_KEYSTORE secret: these APKs have a new debug key and will not install over an earlier build (azahar/README.md)"
+          fi
+      - name: Build (scripts/build_azahar.sh)
+        run: |
+          . "$LOGGED"
+          logged build scripts/build_azahar.sh "$RUNNER_TEMP/azahar-work" --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banana-3ds
+          path: |
+            ${{ runner.temp }}/azahar-work/out/banana-3ds.apk
+            ${{ runner.temp }}/azahar-work/out/banana-screen.apk
+            ${{ runner.temp }}/azahar-work/out/SHA256SUMS
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: logs-banana-3ds
+          path: ${{ runner.temp }}/logs/*
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: apk
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: GitHub release with the APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n banana-3ds
+          if [[ "$GITHUB_REF" == refs/tags/azahar-v* ]]; then tag=$GITHUB_REF_NAME; kind=(); else tag="azahar-build-$GITHUB_RUN_NUMBER"; kind=(--prerelease); fi
+          gh release create "$tag" banana-3ds.apk banana-screen.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
+            --title "Banana 3DS $tag" \
+            --notes "Banana 3DS (dev.nxnative.azahar: the Azahar 3DS emulator at azahar/AZAHAR_COMMIT with the USB screen link) for the phone, and Banana Screen (dev.nxnative.screen) for the second device, built from ${GITHUB_SHA::12}. Setup: azahar/README.md. SHA-256: $(tr '\n' ' ' < SHA256SUMS)"

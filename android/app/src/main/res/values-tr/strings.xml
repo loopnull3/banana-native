@@ -142,6 +142,9 @@
     <string name="home_replace">Değiştir</string>
     <string name="home_restore_saves">Kayıtları geri yükle</string>
     <string name="home_settings">Ayarlar</string>
+    <string name="home_3ds">3DS oyunları (Banana 3DS)</string>
+    <string name="home_3ds_missing_title">Banana 3DS yüklü değil</string>
+    <string name="home_3ds_missing_body">3DS oyunları ayrı bir uygulama olan Banana 3DS\'te çalışır: ikinci ekran bağlantılı Azahar 3DS emülatörü. banana-3ds.apk dosyasını bu uygulamayı aldığınız yerdeki Banana 3DS sürümünden yükleyin.\n\nAlt ekranı tablet gibi ikinci bir Android cihazda göstermek için oraya banana-screen.apk yükleyin ve ikisini bir USB kablosuyla bağlayın.</string>
     <string name="home_shaders_build_as_you_play">Gölgelendiriciler oynarken oluşturulur</string>
     <string name="home_shaders_missing">Gölgelendiriciler eksik</string>
     <string name="home_show_defaults_for_all_games">Tüm oyunların varsayılanlarını göster</string>

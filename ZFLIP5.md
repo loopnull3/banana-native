@@ -50,6 +50,16 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 3. 처음 실행하면 **모든 파일 접근** 권한을 허용합니다.
 4. 디버그 키로 서명된 빌드입니다. 설치할 때 "알 수 없는 앱" 설치 허용이 필요합니다.
 
+### "앱이 설치되지 않았습니다"가 뜰 때
+
+저장소에 고정 서명 키(Secret `NX_DEBUG_KEYSTORE`, 아래 [직접 빌드](#직접-빌드))가 없으면 빌드마다 서명 키가 새로 만들어집니다. Android는 서명 키가 다른 APK로 기존 앱을 업데이트하지 않으므로, 이전 빌드가 설치된 휴대폰에서는 이 메시지가 뜹니다. 릴리스 설명에 "Signed with a new debug key"라고 적혀 있으면 이 경우입니다.
+
+1. 게임마다 게임 페이지 › **세이브 백업**을 합니다. 백업은 앱을 지워도 남는 공용 저장소나, 고른 위치의 `.zip`에 저장됩니다.
+2. 기존 **Banana Native zflip5** 앱을 삭제합니다. 앱 안의 팩, 가져온 키와 펌웨어, 설치한 GPU 드라이버도 함께 지워집니다. 앱 밖에 둔 게임 파일(덤프 폴더, `.nup`)과 `Lossless.dll`은 남지만, 게임 추가에서 **앱 안으로 복사한** 덤프는 함께 지워집니다.
+3. 새 APK를 설치한 뒤 게임 추가, 키와 펌웨어, Turnip을 다시 하고 **준비**를 다시 합니다. 세이브는 게임 페이지 › **세이브 복원** 또는 **세이브 가져오기**로 되돌립니다.
+
+APK 파일 크기(약 800 MB)의 두 배쯤 여유 공간이 필요합니다. 공간이 모자라거나 받다가 끊긴 파일도 같은 메시지를 냅니다. 받은 파일의 SHA-256은 릴리스 설명의 값과 같아야 합니다.
+
 ### Turnip 드라이버 설치
 
 설정 › **GPU driver** › **Install…** › **Download…**를 누른 뒤 Adreno 7xx(a7xx)용 Turnip을 고릅니다.
@@ -138,6 +148,8 @@ GitHub Actions: `.github/workflows/android-zflip5.yml` (push 또는 Actions › 
 keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 base64 -w0 debug.keystore   # 이 출력을 Settings › Secrets and variables › Actions › NX_DEBUG_KEYSTORE에
 ```
+
+휴대폰만 있다면 Termux에서 `pkg install openjdk-21 gh`로 `keytool`과 `gh`를 설치하고, 위 `keytool` 명령으로 키를 만든 뒤 `gh auth login`을 하고 `base64 -w0 debug.keystore | gh secret set NX_DEBUG_KEYSTORE --repo <소유자>/<저장소>`로 넣으면 복사·붙여넣기가 필요 없습니다. `debug.keystore`는 저장소나 릴리스에 올리지 마세요. 공개 저장소에서는 누구나 그 키로 이 앱의 업데이트를 서명할 수 있게 됩니다. Secret을 넣은 뒤 처음 나오는 빌드는 이전 빌드와 키가 달라서 한 번 더 삭제 후 설치가 필요하고, 그 뒤로는 덮어 설치됩니다.
 
 로컬 (Linux, NDK 28.2.13676358, .NET 10 SDK, zsh):
 

@@ -48,6 +48,8 @@ jobs:
     name: Z Flip5 APK (Turnip defaults)
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    outputs:
+      fixed_key: ${{ steps.sign.outputs.fixed }}   # 1: signed with NX_DEBUG_KEYSTORE, so the APK installs over an earlier build of that key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +99,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - name: Debug signing key (secret NX_DEBUG_KEYSTORE, if set)
+        id: sign
         env:
           NX_DEBUG_KEYSTORE: ${{ secrets.NX_DEBUG_KEYSTORE }}
         run: |
@@ -104,8 +107,10 @@ jobs:
           if [ -n "$NX_DEBUG_KEYSTORE" ]; then
             printf '%s' "$NX_DEBUG_KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
             echo "signing with the repository's debug key"
+            echo "fixed=1" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::no NX_DEBUG_KEYSTORE secret: this APK has a new debug key and will not install over an earlier build (ZFLIP5.md, Build)"
+            echo "fixed=0" >> "$GITHUB_OUTPUT"
           fi
       - name: Online services' sources (scripts/fetch_online_deps.py)
         run: |
@@ -177,9 +182,13 @@ jobs:
       - name: GitHub release with the APK
         env:
           GH_TOKEN: ${{ github.token }}
+          FIXED_KEY: ${{ needs.apk.outputs.fixed_key }}
         run: |
+          # Without the repository's key the phone refuses this APK over any earlier build ("App not installed"): the notes say so before the player tries
+          key="Signed with the repository's debug key (NX_DEBUG_KEYSTORE): it installs over an earlier build signed with the same key."
+          [ "$FIXED_KEY" = 1 ] || key="Signed with a new debug key (no NX_DEBUG_KEYSTORE secret): Android will not install it over an earlier build (App not installed). Back up saves (a game's page, Back up saves), uninstall the earlier app, then install this one (ZFLIP5.md, Install)."
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n nxnative-android-zflip5
           if [[ "$GITHUB_REF" == refs/tags/zflip5-v* ]]; then tag=$GITHUB_REF_NAME; kind=(); else tag="zflip5-build-$GITHUB_RUN_NUMBER"; kind=(--prerelease); fi
           gh release create "$tag" nxnative-android-zflip5.apk nxnative-android-zflip5.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
             --title "Banana Native Z Flip5 $tag" \
-            --notes "Galaxy Z Flip5 test app (dev.nxnative.android.zflip5, Banana Native zflip5) built from ${GITHUB_SHA::12}: Mesa Turnip defaults for the highest frame rate. Install, Turnip and settings: ZFLIP5.md. SHA-256: $(cut -d' ' -f1 nxnative-android-zflip5.apk.sha256)"
+            --notes "Galaxy Z Flip5 test app (dev.nxnative.android.zflip5, Banana Native zflip5) built from ${GITHUB_SHA::12}: Mesa Turnip defaults for the highest frame rate. Install, Turnip and settings: ZFLIP5.md. $key SHA-256: $(cut -d' ' -f1 nxnative-android-zflip5.apk.sha256)"

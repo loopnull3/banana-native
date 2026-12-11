@@ -1,0 +1,36 @@
+# Minecraft for Nintendo Switch (Bedrock), update 1.26.62 (v10747904), Nintendo SDK 20.5.14. Ported from upstream nxnative.
+# RenderDragon renders with Vulkan, not NVN. It finds vkGetInstanceProcAddr through nn::ro::LookupSymbol, then asks for every other
+# Vulkan function by name; subsdk0 (the Vulkan loader and NVIDIA's driver) is replaced by the host (on Android, dm/gfx/vk_android/vka_guest.c).
+
+# ---- Identity ----
+title_id	0100D71004694000
+program_id	0100D71004694000
+
+# ---- App ----
+name	Minecraft for Nintendo Switch
+ipa	MinecraftForNintendoSwitch.ipa
+app_category	public.app-category.games
+# moving, looking with the right stick, jumping and placing blocks
+pad_layout	full
+
+# ---- Versions ----
+build	v10747904	1.26.62	main=84306c1f3543e39becef959079766644	sdk=14113deb20490afc27a1ed12d6930d8b
+package	v10747904
+shader_versions	v10747904
+
+# ---- Files ----
+# subsdk0 (Vulkan loader, NVIDIA's driver) is replaced by the host's Vulkan layer and not loaded
+modules	main sdk
+romfs_marker	resource_packs/vanilla/__brarchive/font/smooth.brarchive
+zip_store	.bin:.dat:.fsb:.hdr:.ldb:.nro:.ogg:.otf:.png:.metallib
+
+# ---- Memory ----
+# The NPDM declares 16 MiB of system resource, and the game maps memory in the alias region (upstream's measurement on the Mac)
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_note	Minecraft has no NVN shaders (RenderDragon's SPIR-V shaders go through the Vulkan layer)

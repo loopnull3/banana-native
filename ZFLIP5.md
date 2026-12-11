@@ -118,6 +118,16 @@ Z Flip5는 이 프로젝트가 테스트한 폰(Snapdragon 8 Elite 급, RAM 12�
 - 안 되는 경우와 이유: 키가 맞지 않음, 가져온 키보다 새 키 세대가 필요한 콘텐츠(콘솔 업데이트 후 키를 다시 가져오기), 티켓도 title.keys도 없는 타이틀 키, 본편 없이 업데이트만 있음, DLC만 있음, NCZ(압축 NSP), 클라우드 파일(먼저 휴대폰 저장소로 복사).
 - 테스트 키로 만든 가짜 NSP와 가짜 펌웨어로만 검증했습니다. 실제 기기와 실제 게임에서는 아직 시험하지 않았습니다.
 
+## 마인크래프트 (Minecraft for Nintendo Switch)
+
+Bedrock 에디션(`0100D71004694000`) 업데이트 **1.26.62**의 프로필이 들어 있습니다. 원본 nxnative에서 옮겨 온 것이고, 상태는 **bring-up**이라 준비 상태 확인에 "아직 안드로이드에서 확인 중인 게임" 경고가 뜹니다.
+
+- 본인 콘솔의 덤프 폴더나 `.nup`을 추가하거나, 암호화된 NSP(본편 + 1.26.62 업데이트)를 위의 **키와 펌웨어**로 `.nup`으로 만들어 추가한 뒤 준비 → 플레이합니다. 1.26.62가 아닌 버전은 이 APK가 지원하는 빌드가 아니라서 시작 전에 안내가 뜹니다.
+- 이 게임은 NVN이 아니라 Vulkan으로 그립니다. 게임의 Vulkan 호출은 휴대폰 드라이버(시스템 드라이버 또는 Turnip)로 바로 갑니다. NVN 셰이더 라이브러리를 만들지 않아서 준비가 짧습니다.
+- 게임이 `vkGetInstanceProcAddr`를 이름으로 찾는 호출(`nn::ro::LookupSymbol`)을 호스트가 처리하도록 고쳤습니다. 이것이 없으면 렌더러가 시작되지 않습니다.
+- 원본은 Mac에서 타이틀, 첫 실행 안내, 로컬 월드까지 확인됐습니다. 휴대폰에서는 아직 실행해 보지 않았습니다. 온라인 기능(마켓플레이스, 서버, Realms)은 호스트가 오프라인이라 동작하지 않습니다.
+- Minecraft: Nintendo Switch Edition, Minecraft Legends, Minecraft Dungeons는 NVN 게임이라 셰이더 표가 필요합니다. 원본 nxnative도 그 표를 저장소에 두지 않아서 여기에는 넣지 않았습니다. Minecraft Dungeons II(`0100A7C01B792000`)는 원래 프로필이 있습니다.
+
 ## 직접 빌드
 
 GitHub Actions: `.github/workflows/android-zflip5.yml` (push 또는 Actions › **Build Z Flip5 APK** › Run workflow). 게임 목록은 실행할 때 `games` 입력(타이틀 ID, 쉼표 구분)으로 줄일 수 있습니다. 전체 게임 빌드는 약 1시간 걸립니다. `zflip5-v1` 같은 태그를 push하면 Releases에 APK가 올라갑니다.
@@ -149,4 +159,5 @@ cd android/app && ./gradlew -PnxPackStage=<work dir>/stage -PnxApp=zflip5 apk   
 - 3DS: Banana 3DS, the Azahar 3DS emulator with a USB second screen for the bottom screen, and Banana Screen, the second device's app, built by `scripts/build_azahar.sh` and `.github/workflows/android-azahar.yml` ([azahar/README.md](azahar/README.md)); the launcher's home screen has a 3DS button that opens it (`ThreeDs.java`).
 - Shader chain: upstream's `dm/gfx/tools/dmsh_chain.lock` at `149f72c6` still named the translator sources from before `b798b0f9` (`xlate_source 7316b83422981976`), so `xlate_tree.py --check-lib` refused every translator built from that tree and no APK could be made from it. This fork sets the lock's `xlate_source` to the tree's (`b83bdd53a764bd10`, what `dmsh_chain.py --xlate-source-sha` prints) and regenerates the chain headers (`DMSH_CHAIN 1aab9272c8e0`, `DMSH_VK_CHAIN 056d285f9dd7`). The lock's Mac translator fingerprints stay upstream's (the Mac path is not built here). Fast Fusion's `vk_delta.tsv` (only shaders that do not build, `-`) moves to the new version; the other games' delta manifests are of the old one, so phones make a full shader build at Prepare.
 - Keys and firmware: Settings › System › Keys and firmware imports the player's own `prod.keys`, `title.keys` and firmware; their encrypted NSPs (base, update, DLC) become one `.nup` ([android/README.md](android/README.md#keys-and-firmware)), and the host's `MountSystemData` mounts the imported system data first (`DM_SYSDATA_DIR`). AGENTS.md's Inputs rule says so; nothing ships keys or firmware.
+- Minecraft for Nintendo Switch (Bedrock, `0100D71004694000`, 1.26.62): its profile from upstream nxnative ([its note](dm/games/0100D71004694000/README.md)), and the host's `nn::ro::LookupSymbol` answers a Vulkan name from the guest Vulkan layer ([Vulkan functions looked up by name](docs/reference/rendering.md#vulkan-functions-looked-up-by-name-android)). Not yet run on a phone.
 - None of this was measured on a Z Flip5; it is chosen from the hardware and the project's Adreno 740 records.

@@ -11,9 +11,16 @@ uint64_t now_ns(void) { return 0; }
 void gate_register(uint64_t a, const char *k, int n, uint64_t o) { (void)a; (void)k; (void)n; (void)o; }
 void hlecount_seal(void) {}
 void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; (void)name; return fn; }
-static uint64_t missing;
-uint64_t resolve_import(module_t *m, const char *name) { (void)m; (void)name; return (uint64_t)&missing; }
-int hle_implements(const char *name) { (void)name; return 0; }
+static uint64_t missing, host_vk, host_other;
+// The host's table here: one Vulkan entry point (the host's Vulkan layer) and one other definition; every other name gets the import stub
+static int host_has(const char *name) { return !strcmp(name, "vkGetInstanceProcAddr") || !strcmp(name, "nnHostOnly"); }
+uint64_t resolve_import(module_t *m, const char *name) {
+    (void)m;
+    if (!strcmp(name, "vkGetInstanceProcAddr")) return (uint64_t)&host_vk;
+    if (!strcmp(name, "nnHostOnly")) return (uint64_t)&host_other;
+    return (uint64_t)&missing;
+}
+int hle_implements(const char *name) { return host_has(name); }
 int svc_nro_deactivate(module_t *m) { m->loaded = 0; return 1; }   // no memory mappings in this fixture
 
 typedef struct {
@@ -99,6 +106,12 @@ int main(void) {
     assert(images[0].slots[1] == 0 && images[0].slots[2] == 0);
     assert(!guest_sym("shared"));
     size_t size = 0; assert(h_ro_GetBufferSize(&size, raw[0]) == 0 && size == 32);
+    // A Vulkan name no loaded module defines is the host's (RenderDragon's vkGetInstanceProcAddr); a name the host does not implement, or one that is not Vulkan's, still fails
+    uintptr_t sym = 1;
+    assert(h_ro_LookupSymbol(&sym, "vkGetInstanceProcAddr") == 0 && sym == (uintptr_t)&host_vk);
+    sym = 1; assert(h_ro_LookupSymbol(&sym, "vkCreateNothing") == RO_FAIL && sym == 1);
+    assert(h_ro_LookupSymbol(&sym, "nnHostOnly") == RO_FAIL && sym == 1);
+    assert(h_ro_LookupSymbol(&sym, "shared") == RO_FAIL && sym == 1);
 
     assert(!g_mod[1].pristine && !g_mod[2].pristine);
     load(2); load(1);   // deliberately opposite to manifest/hash order

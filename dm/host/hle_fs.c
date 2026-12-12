@@ -997,6 +997,16 @@ HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data siz
     LOG("fs save data size max: %lld bytes, journal %lld (%s)", (long long)s, (long long)j, from);
     return RES_OK;
 }
+// The cache storage limits the application declares: CacheStorageDataAndJournalSizeMax (s64 at 0x3180) and CacheStorageIndexMax (u16 at 0x3188) of its control data. The SDK's own asks
+// fsp-srv through the session fs::Initialize would have opened, which the host never does: a null read (Just Dance 25.0.3, SDK 14: SIGSEGV at sdk+0x34fb44; upstream nxnative).
+// No control data: an error, not a guessed limit
+HLE_FORCE("_ZN2nn2fs18GetCacheStorageMaxEPiPl", "fsp-srv; cache storage limits from the application's control data", Result, h_fs_CacheMax, int *index, int64_t *size) {
+    uint8_t c[10]; if (dm_control_read(0x3180, c, sizeof c)) { LOG("[RED] fs cache storage max: no control data"); return RES_TARGET_NOT_FOUND; }
+    int64_t sz; memcpy(&sz, c, sizeof sz); int i = c[8] | c[9] << 8;
+    if (index) *index = i;
+    if (size) *size = sz;
+    LOG("fs cache storage max: index %d, %lld bytes of data and journal", i, (long long)sz); return RES_OK;
+}
 HLE_FORCE("_ZN2nn2fs19GetCacheStorageSizeEPlS1_i", "fsp-srv; cache storage size: 256 MB data + 256 MB journal", Result, h_fs_CacheSize, int64_t *size, int64_t *journal, int index) {
     (void)index; if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
 }

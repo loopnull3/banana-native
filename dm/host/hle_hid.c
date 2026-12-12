@@ -1148,7 +1148,10 @@ HLE_FORCE("_ZN2nn3hid32SetNmouseButtonConfigJoyLeftJcmsERKNS0_29NmouseButtonConf
 HLE_FORCE("_ZN2nn3hid33SetNmouseButtonConfigJoyRightJcmsERKNS0_30NmouseButtonConfigJoyRightJcmsE", "Joy-Con mouse pointer: no sensor on the host", void, h_hid_NmouseCfgR, const void *c) { (void)c; }
 // Nintendo's own applications tell the hid service which scene they show (Nintendo Switch 2 Welcome Tour's scene modules, at each module's start); the host has no hid service and
 // nothing reads it, so it is only logged (the SDK's own connects to hid itself and reads null)
-HLE_FORCE("_ZN2nn3hid23SetSceneIdForPrivateAppEi", "scene id for a Nintendo application: logged, nothing reads it", void, h_hid_SceneId, int id) { LOG("hid: SetSceneIdForPrivateApp %d", id); }
+// The paired getter's SDK version asks the hid session the host never opens (Welcome Tour, SDK 20.5.29: a null read at sdk+0x65c75c; upstream nxnative): it answers what the game set
+static _Atomic int g_private_scene;
+HLE_FORCE("_ZN2nn3hid23SetSceneIdForPrivateAppEi", "scene id for a Nintendo application: recorded", void, h_hid_SceneId, int id) { atomic_store(&g_private_scene, id); LOG("hid: SetSceneIdForPrivateApp %d", id); }
+HLE_FORCE("_ZN2nn3hid23GetSceneIdForPrivateAppEv", "scene id for a Nintendo application: what the game set", int, h_hid_GetSceneId, void) { return atomic_load(&g_private_scene); }
 // The pointer's own settings (Mario Kart World 1.8.0 imports them beside InitializeNmouse; SDK 21's forms, by upstream pull request #1116: InitializeNmouse with a pointer type
 // aborted on the hid service). They go to the hid service the host does not serve, so they are kept or dropped, with no device to apply them to. The calls on a handle return the
 // SDK's bool (its Result is success: SDK 22.2.0 sdk+0x6d5510 and +0x6d5530): the merged handle 0 is known, and with no device its pointer takes the settings and reports nothing
@@ -1279,6 +1282,12 @@ HLE_FORCE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleE
 // Mouse / keyboard: not connected
 HLE_FORCE("_ZN2nn3hid15InitializeMouseEv", "mouse; not provided by the host", void, h_hid_InitMouse, void) {}
 HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: 0 entries", int, h_hid_MouseStates, void *out, int n) { (void)out; (void)n; return 0; }
+// SDK 20.5.3's MouseHandle overloads dispatch the ordinary mouse (GetMouseHandle returns 0, made without HID IPC in the SDK) to the same operations, through the hid session the host
+// never opens (upstream nxnative): no mouse here either
+HLE_FORCE("_ZN2nn3hid15InitializeMouseERKNS0_11MouseHandleE", "mouse by handle; not provided by the host", void, h_hid_InitMouseHandle, const uint32_t *handle) { (void)handle; }
+HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEiRKNS0_11MouseHandleE", "mouse states by handle: 0 entries", int, h_hid_MouseStatesHandle, void *out, int n, const uint32_t *handle) {
+    (void)out; (void)n; (void)handle; return 0;
+}
 // Single state (13 Sentinels calls it every frame; without the hook the sdk aborts on its uninitialized mouse resource): MouseState is 0x28 bytes {sampling number i64, x, y, dx, dy, wheel dx, dy, buttons, attributes}; attributes 0 = not connected
 HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: not connected (MouseState 0x28 bytes zeroed)", void, h_hid_MouseState, void *s) {
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;

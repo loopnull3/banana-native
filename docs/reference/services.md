@@ -76,6 +76,14 @@ Most service calls can be found before they crash, before the first boot or the 
   - [The Great Ace Attorney Chronicles](../../dm/games/010036E00FB20000/README.md) (SDK 10.4.1): listed after its first boot crashed in `oe::DisableAlbumImageTakenNotification`; the calls found are in the entries under `## Display, window and operation mode`, `## File system and save data` and `## Accounts, network, shop and parental controls`.
   - [Big Brain Academy: Brain vs. Brain](../../dm/games/0100620012D6E000/README.md) (SDK 11.4.3).
 
+### SDK calls upstream takes over that read a null service object here
+
+- **Symptom:** `CRASH sig=11 addr=0` in `sdk` with `pc == lr` (the instruction right after a call that returned null) in the first calls of `nnMain`, before any frame. Minecraft 1.26.62 on the phone: `pc=sdk+0x3bf1dc` (SDK 20.5.14 `sdk` `14113deb20490afc27a1ed12d6930d8b`), `x0 = 0`; `x16` / `x17` show that the last call went through the PLT to `sdk+0x1ceac0`, a getter that loads a service object from a global (`sdk+0xba29d0`), returns it null without one and leaves the caller to read through it.
+- **Cause:** the host takes over the SDK's `Initialize` calls, so the service objects they would create stay null; an SDK call the host does not take over loads one of them. Upstream nxnative takes over calls of this kind that this host did not.
+- **Fix:** ported from upstream: `time::StandardSteadyClock::now` (`hle_time.c`, the host's monotonic clock in seconds); `oe::SetPerformanceConfiguration(int)`, the one-argument form (`hle_oe.c`, ignored like the two-argument one); `fs::GetCacheStorageMax` (`hle_fs.c`, `CacheStorageDataAndJournalSizeMax` and `CacheStorageIndexMax` from the game's control data at 0x3180, through `dm_control_read`); `vi::QueryDisplayCurrentRefreshRate` (`dm/gfx/hle_vi.c`, 60 Hz, the rate of the host's vsync event) and the three `ClearLayerNextHdr*Metadata` calls; `hid::GetSceneIdForPrivateApp` and the `MouseHandle` forms of `InitializeMouse` and `GetMouseStates` (`hle_hid.c`); GameChat's `GetLocalCameraImageProcessingMode` and its change event (`hle_misc.c`). Not ported: the SD card mount (mods), `oe::RestartProgram`, `ldn` and the audio-out played sample count. Crash reports now name the exported function (the module's own dynamic symbol table) under pc, lr and each backtrace frame, and x17 when it is a function's entry, the last PLT call's target, so a getter that returned null is named after it returned: `[dm] crash symbols: pc=sdk+0x… _ZN2nn…+0x1c x17=sdk+0x… _ZN2nn…+0 …`, the line after `bt:` (`crash.c` `crash_syms`; [Reading a crash report](../agents/05-debugging.md#reading-a-crash-report)). A frame in a function the module does not export is left out.
+- **Open:** which call Minecraft's crash was in is not known: the `sdk` binary was not at hand to name `sdk+0x1ceac0`. The next report's `crash symbols` line names it; if no ported call covers it, it is still missing.
+- **Found on:** [Minecraft](../../dm/games/0100D71004694000/README.md) 1.26.62, on a Galaxy Z Flip5 (Turnip), at boot.
+
 ### A game update imports SDK calls the base game did not
 
 - **Symptom:** a game update aborts at boot where the base game ran.
@@ -1618,7 +1626,7 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 
 - **Symptom:** a null read in the hid client under `nn::hid::SetSceneIdForPrivateApp` as a scene starts.
 - **Cause:** Nintendo's own applications call `SetSceneIdForPrivateApp` at each scene's start, and the SDK's own connects to the hid service, which the host does not have.
-- **Fix:** it is logged, as nothing reads it (`hle_hid.c`; upstream nxnative's pull request #1425, b0f14c1a).
+- **Fix:** it is logged and kept, and `GetSceneIdForPrivateApp` returns it (`hle_hid.c`; upstream nxnative's pull request #1425, b0f14c1a, and its getter).
 - **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md): its scene modules.
 
 ### GameShare HID feature query opens the service

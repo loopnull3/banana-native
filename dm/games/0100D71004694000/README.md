@@ -2,7 +2,7 @@
 
 Update 1.26.62 (`v10747904`), Nintendo SDK 20.5.14. Mojang's Bedrock edition on RenderDragon, which renders with **Vulkan**, not NVN, and FMOD. The host loads `main` and `sdk` and supplies Vulkan in place of `subsdk0` (the SDK's Vulkan loader on NVIDIA's driver). The base game is untested.
 
-**Android (current): ported from upstream nxnative `43ff3b7`; not run on Android.** The profile and the measurements below are upstream's (seedds/nxnative), from the Mac, where the title panorama, the first-run dialog and a local world run. On Android the game's Vulkan calls go to the phone's driver through the guest Vulkan layer ([Guest Vulkan passed through to the device's driver](../../../docs/reference/rendering.md#guest-vulkan-passed-through-to-the-devices-driver-android)), as Super Mario Galaxy's do. `readiness.tsv` has the `bring-up` status, so the launcher's readiness check warns that the game is still being brought up on Android. Links to reference entries this tree does not have go to upstream.
+**Android (current): ported from upstream nxnative `43ff3b7`. The first run on a phone (Galaxy Z Flip5, Turnip) crashed in `sdk` in the first calls of `nnMain`, before any frame ([SDK calls upstream takes over that read a null service object here](../../../docs/reference/services.md#sdk-calls-upstream-takes-over-that-read-a-null-service-object-here)); the calls upstream takes over and this tree did not are now taken over, not yet run.** The profile and the measurements below are upstream's (seedds/nxnative), from the Mac, where the title panorama, the first-run dialog and a local world run. On Android the game's Vulkan calls go to the phone's driver through the guest Vulkan layer ([Guest Vulkan passed through to the device's driver](../../../docs/reference/rendering.md#guest-vulkan-passed-through-to-the-devices-driver-android)), as Super Mario Galaxy's do. `readiness.tsv` has the `bring-up` status, so the launcher's readiness check warns that the game is still being brought up on Android. Links to reference entries this tree does not have go to upstream.
 
 ## What it needs
 
@@ -26,9 +26,11 @@ No rewriter patch and no host rule is specific to this game.
 ## Found on this game
 
 - [Vulkan functions looked up by name](../../../docs/reference/rendering.md#vulkan-functions-looked-up-by-name-android): on Android, the host's `nn::ro::LookupSymbol` answers `vkGetInstanceProcAddr` from the guest Vulkan layer.
+- [SDK calls upstream takes over that read a null service object here](../../../docs/reference/services.md#sdk-calls-upstream-takes-over-that-read-a-null-service-object-here): the first phone run read a null service object in `sdk` at boot (`pc=sdk+0x3bf1dc`); which call it was is open.
 - Upstream: [RenderDragon material shaders](https://github.com/seedds/nxnative/blob/43ff3b7906a5ae50da814c356bb4013a167a0115/docs/reference/shaders.md#renderdragon-material-shaders) (1,784 unique graphics and 44 compute modules, 11 of them built into `main`) and [Distributing branch hops between patch areas](https://github.com/seedds/nxnative/blob/43ff3b7906a5ae50da814c356bb4013a167a0115/docs/reference/rewriter.md#distributing-branch-hops-between-patch-areas), which this tree's rewriter has (`dm/tools/patch_nso.py`, GAP).
 
 ## Open
+- Which SDK call the first phone run's crash was in (`sdk+0x3bf1dc`, through `sdk+0x1ceac0`): the next crash report's `crash symbols` line names it.
 
 - A run on a phone, on the system driver and on Turnip: the title, a local world, frame rate and memory.
 - Online services are unverified (the host is offline).

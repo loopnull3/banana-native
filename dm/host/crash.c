@@ -113,6 +113,38 @@ void crash_off(const char *tag, uint64_t a) {   // Also used by diag.c
     }
     else fprintf(stderr, " %s%s%#llx", tag, *tag ? "=" : "", a);
 }
+// The exported function (the module's own dynamic symbol table) whose code holds module offset o; NULL when no exported function does (a local one, or data).
+// Nintendo's sdk module exports nearly all of its nn:: functions, so a crash inside the SDK, or a call into it, names the function without the binary at hand
+static const char *crash_sym_at(const module_t *m, uint64_t o, uint64_t *delta) {
+    if (!m->symtab || !m->strtab) return NULL;
+    for (unsigned i = 0; i < m->nsym; i++) {
+        const Elf64_Sym *s = &m->symtab[i];
+        if (!s->st_shndx || (s->st_info & 0xf) != 2 /* STT_FUNC */ || !s->st_size || o < s->st_value || o - s->st_value >= s->st_size) continue;
+        *delta = o - s->st_value; return m->strtab + s->st_name;
+    }
+    return NULL;
+}
+// One line after the backtrace that names the exported functions under pc, lr, the frames and x17 (the last call through a PLT left its target there, so a null result's getter is named
+// even after it returned). A separate line, so that the pc / lr / bt fields keep their format for log_digest.py
+static void crash_syms(ucontext_t *uc) {
+    uint64_t at[36]; const char *tag[36]; int n = 0;
+    at[n] = PLAT_UC_PC(uc); tag[n++] = "pc"; at[n] = PLAT_UC_LR(uc); tag[n++] = "lr"; at[n] = PLAT_UC_X(uc, 17); tag[n++] = "x17";
+    for (uint64_t fp = PLAT_UC_FP(uc); n < 36 && fp && !(fp & 7); ) {
+        uint64_t w[2];
+        if (plat_mem_read(fp, w, sizeof w)) break;
+        at[n] = w[1]; tag[n++] = "bt";
+        if (w[0] <= fp) break;
+        fp = w[0];
+    }
+    int shown = 0;
+    for (int i = 0; i < n; i++) {
+        module_t *m = module_of((void *)(uintptr_t)at[i]); uint64_t d;
+        const char *name = m ? crash_sym_at(m, at[i] - (uint64_t)(uintptr_t)m->base, &d) : NULL;
+        if (!name || (i == 2 && d)) continue;   // x17 counts only at a function's entry
+        fprintf(stderr, "%s %s=%s+%#llx %s+%#llx", shown++ ? "" : "[dm] crash symbols:", tag[i], m->name, (unsigned long long)(at[i] - (uint64_t)(uintptr_t)m->base), name, (unsigned long long)d);
+    }
+    if (shown) fputc('\n', stderr);
+}
 // Frame pointer backtrace: x29 chain [fp]=previous frame's fp, [fp+8]=return address; only 8-byte aligned, monotonically increasing frames are walked.
 // Each frame is read with vm_read_overwrite, which fails instead of faulting: code built without frame pointers keeps data in x29 (STEINS;GATE RE:BOOT's main+0x38921c: x29 = 0x430),
 // and a probe's backtrace there used to crash the host
@@ -306,6 +338,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         fputc('\n', stderr);
     }
     dm_backtrace(PLAT_UC_FP(uc));
+    crash_syms(uc);
     // Stack scan: when the frame chain is broken (a return address was overwritten, pc = lr lands on garbage) the backtrace prints nothing; scan 512 words up from sp and list everything that resolves to a module / host symbol (nearest callers first)
     {   uint64_t sp = PLAT_UC_SP(uc);   // The frame just popped (when a return address was overwritten, the bad value and the leftovers of whatever overwrote it sit below sp)
         fprintf(stderr, "[dm] fp=%#llx  0x100 bytes below sp:", (unsigned long long)PLAT_UC_FP(uc));

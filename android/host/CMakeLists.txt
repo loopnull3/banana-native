@@ -108,6 +108,43 @@ target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_confi
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
 
+# The host's sources, include directories, definitions and options; a host and the shared objects below take the same ones
+set(HOST_SRC ${HOST_C} ${GFX_C})
+set(HOST_INC ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+# DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
+set(HOST_DEFS _GNU_SOURCE DM_NUP_ZSTD NX_ONLINE=1 NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
+# As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
+# -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
+set(HOST_OPTS -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
+set(HOST_LIBS vpx dav1d zstddec mbedtls nghttp2 aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
+# The replay's draw path runs per draw (thousands a frame): -O2 there (the rest stays at the Mac host's -O1, a later option wins)
+file(GLOB VKA_C ${GFX}/vk_android/*.c)
+set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)
+
+# With more than one game, the sources that read nothing of the game profile (host_split.py: most of them) compile to the same object for every game, so they are
+# compiled once, into nxhost_common, and only the rest once per game: each game compiles 35 of 129 files, about 55% of the compile time. The shared objects take an empty
+# profile header, so a profile macro the split missed fails to compile rather than taking one game's value. CMake configures again when a file the split read changes
+set(HOST_PER_GAME ${HOST_SRC})
+set(HOST_SHARED)
+list(LENGTH NX_GAME_LIST NX_NGAMES)
+if(NX_NGAMES GREATER 1)
+  execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/host_split.py ${CMAKE_CURRENT_BINARY_DIR}/host_split.cmake --include ${HOST_INC} --sources ${HOST_SRC}
+    RESULT_VARIABLE split_rc)
+  if(split_rc)
+    message(FATAL_ERROR "host_split.py failed (${split_rc})")
+  endif()
+  include(${CMAKE_CURRENT_BINARY_DIR}/host_split.cmake)   # HOST_COMMON, HOST_PER_GAME, HOST_SPLIT_READ
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/host_split.py ${HOST_SPLIT_READ})
+  file(CONFIGURE OUTPUT ${GEN}/common/game_profile.h CONTENT "// No game profile: the host sources that read none (android/host/host_split.py)\n#pragma once\n")
+  add_library(nxhost_common OBJECT ${HOST_COMMON})
+  target_include_directories(nxhost_common PRIVATE ${GEN}/common ${HOST_INC})
+  target_compile_definitions(nxhost_common PRIVATE ${HOST_DEFS})
+  target_compile_options(nxhost_common PRIVATE ${HOST_OPTS})
+  set_target_properties(nxhost_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_link_libraries(nxhost_common PRIVATE ${HOST_LIBS})   # the libraries' include directories and definitions (mbedtls, nghttp2), as a host's
+  set(HOST_SHARED $<TARGET_OBJECTS:nxhost_common>)
+endif()
+
 # One host: target <tgt> with the profile of <game> compiled in. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
 function(nxhost_add tgt game)
   set(GAME_H ${GEN}/${game}/game_profile.h)
@@ -119,20 +156,14 @@ function(nxhost_add tgt game)
   # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
   set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
   add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
+  add_library(${tgt} SHARED ${HOST_PER_GAME} ${HOST_SHARED} ${ASM_OUT} ${GAME_H} ${SEED_H})
   add_dependencies(${tgt} ${tgt}_seed)
-  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
-  # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_ONLINE=1 NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
-  # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
-  # -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
-  target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
-  # The replay's draw path runs per draw (thousands a frame): -O2 there (the rest stays at the Mac host's -O1, a later option wins)
-  file(GLOB VKA_C ${GFX}/vk_android/*.c)
-  set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)
+  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${HOST_INC})
+  target_compile_definitions(${tgt} PRIVATE ${HOST_DEFS})
+  target_compile_options(${tgt} PRIVATE ${HOST_OPTS})
   target_link_options(${tgt} PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
-  target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec mbedtls nghttp2 aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
+  target_link_libraries(${tgt} PRIVATE ${HOST_LIBS})
 endfunction()
 
 if(NX_GAMES)

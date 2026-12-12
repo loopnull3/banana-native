@@ -3,7 +3,8 @@
 # NDK (android/README.md, Building); the APK needs JDK 17, the SDK's NDK 28.2.13676358 and CMake 3.22.1 (android/app/build.gradle).
 # The APK is signed with a debug key. Set the repository secret NX_DEBUG_KEYSTORE (base64 of a debug.keystore: alias androiddebugkey, passwords android) so each
 # build installs over the last one; without it every run makes a new key, and the phone refuses the update until the app is uninstalled (its packs and saves go with it).
-# Every game of nxGames takes about an hour (one host per game, android/app/src/main/cpp/CMakeLists.txt); the games input builds a smaller APK.
+# One host per game (android/app/src/main/cpp/CMakeLists.txt): the sources that read no game profile are compiled once for all of them (android/host/host_split.py), and
+# ccache keeps the objects between runs (actions/cache), so a push recompiles only what it changed; the games input builds a smaller APK.
 # A failing step leaves the end of its log (and of the stage's own logs) as error annotations on the run, which the checks API serves without the Actions log API.
 # Releases: a tag zflip5-v* makes a release of that tag; every other push or manual run a pre-release zflip5-build-<run number> on its commit.
 name: Build Z Flip5 APK
@@ -41,6 +42,7 @@ defaults:
 env:
   NDK_VERSION: 28.2.13676358
   CMAKE_VERSION: 3.22.1
+  CCACHE_DIR: /home/runner/.ccache   # the compiler cache (ccache), kept between runs by actions/cache under ~/.ccache
 
 # Actions are pinned to commit SHAs (the tag in the comment), as in tests.yml. JDK 17 and the Android SDK are the image's own; .NET 10 comes from Microsoft's install script.
 jobs:
@@ -86,7 +88,7 @@ jobs:
         run: |
           . "$LOGGED"
           logged apt-update sudo apt-get update -qq
-          logged apt sudo apt-get install -y -qq zsh ninja-build
+          logged apt sudo apt-get install -y -qq zsh ninja-build ccache
           logged pip python -m pip install -q fonttools   # dm/tools/make_ext_font.py: the button-icon font (build.gradle nxExtFont)
           logged dotnet-get curl -sSfL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
           logged dotnet bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet"
@@ -123,9 +125,24 @@ jobs:
         run: |
           . "$LOGGED"
           logged stage zsh android/ondevice/build.sh "$RUNNER_TEMP/work"
+      # The compiler cache: the objects of the last run on this branch (or the default branch), so a push recompiles only the sources it changed. CMake takes ccache as
+      # the compiler launcher from CMAKE_C_COMPILER_LAUNCHER / CMAKE_CXX_COMPILER_LAUNCHER in the environment. The compiler is named by the NDK version, not by the
+      # time stamps of a fresh install; paths are relative to the checkout
+      - name: Compiler cache (restore)
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.ccache
+          key: zflip5-ccache-${{ github.run_id }}
+          restore-keys: zflip5-ccache-
       - name: APK (-PnxApp=zflip5)
         env:
           GAMES: ${{ inputs.games }}
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 'true'
+          CCACHE_COMPILERCHECK: string:ndk-${{ env.NDK_VERSION }}
+          CCACHE_MAXSIZE: 3G
         run: |
           . "$LOGGED"
           cd android/app
@@ -153,6 +170,18 @@ jobs:
           logged gradle ./gradlew "${args[@]}" apk
           ls -la out/
           sha256sum out/nxnative-android-zflip5.apk | tee out/nxnative-android-zflip5.apk.sha256
+      - name: Compiler cache (statistics; save)
+        if: ${{ !cancelled() }}
+        run: |
+          # The hit rate as a notice on the run (the checks API serves it): no hits and no misses means CMake did not take ccache as its launcher
+          stats=$(ccache --show-stats 2>&1 | tr '\n' ' ' | tr -s ' ' | cut -c1-900)
+          echo "::notice title=ccache::$stats"
+          ccache --show-stats || true
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: ~/.ccache
+          key: zflip5-ccache-${{ github.run_id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nxnative-android-zflip5
